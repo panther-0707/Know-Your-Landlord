@@ -28,6 +28,19 @@ export function mentions(text: string, name: string): boolean {
   return keyTokens(name).every((t) => words.has(stem(t)));
 }
 
+/** Confidence that the text is about this name: whole name as a phrase, or only all its words. */
+export function matchOf(text: string, name: string): Finding["match"] {
+  const strip = (t: string) =>
+    normalise(t)
+      .split(" ")
+      .filter((w) => w && !STOP.has(w))
+      .map(stem)
+      .join(" ");
+  const phrase = strip(name);
+  if (phrase && ` ${strip(text)} `.includes(` ${phrase} `)) return { method: "exact_phrase", confidence: 0.95 };
+  return { method: "all_words", confidence: 0.6 };
+}
+
 /** Stricter than sentiment: words that describe actual enforcement action. */
 export const ENFORCEMENT =
   /\b(fined|fine of|prosecut\w*|convicted|conviction|civil penalt\w*|banning order|rent repayment order|tribunal|rogue landlord|enforcement action|improvement notice|expelled|expulsion)\b/i;
@@ -87,6 +100,7 @@ export function resultsToFindings(
       sourceName: opts.sourceName ?? domainOf(r.url),
       date: r.publish_date ?? undefined,
       sentiment: opts.forceSentiment ?? sentimentOf(text),
+      match: matchOf(text, name),
     });
   }
   return out;

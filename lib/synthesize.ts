@@ -1,4 +1,5 @@
 import type { AreaInfo, CheckedSource, Finding, RenterContext, Report, Verdict } from "./schema";
+import { MATCH_THRESHOLD } from "./schema";
 import { buildNextSteps, buildWarnings } from "./advice";
 import { dedupeByUrl } from "./match";
 
@@ -33,6 +34,11 @@ export function cleanFindings(all: Finding[]): Finding[] {
 
 export { pickVerdict };
 
+/** Findings we are confident are about this landlord. Possible matches never affect the verdict. */
+export function confidentFindings(findings: Finding[]): Finding[] {
+  return findings.filter((f) => (f.match?.confidence ?? 1) >= MATCH_THRESHOLD);
+}
+
 /**
  * Merge source findings and the renter's answers into one report.
  * Rule: no source means no claim, so findings without a valid URL are dropped.
@@ -48,7 +54,7 @@ export function synthesize(
   extras: { area?: AreaInfo; aiSummary?: string } = {},
 ): Report {
   const findings = cleanFindings(all);
-  const verdict = pickVerdict(findings);
+  const verdict = pickVerdict(confidentFindings(findings));
   const base = extras.aiSummary?.trim() || SUMMARIES[verdict];
   return {
     subject,
