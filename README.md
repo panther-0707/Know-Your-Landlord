@@ -8,22 +8,128 @@ optional payment, rent and travel details). The app checks public sources in par
 a one-page report: a traffic-light verdict, a plain-English summary, area facts, warnings based on
 your answers, and a source link on every claim.
 
-## How it works
+## System design
 
-```
-Wizard UI -> /api/check (SSE, live progress)
-               ├─ parallel.ts        Parallel Search: reviews, complaints, news
-               ├─ rogueChecker.ts    Parallel Search: London Rogue Landlord Checker + fines
-               ├─ tribunals.ts       GOV.UK Search API: property tribunal decisions by address
-               ├─ companiesHouse.ts  Companies House API, or Parallel Search on the CH site
-               ├─ gazette.ts         The Gazette: corporate insolvency notices
-               └─ area.ts            postcodes.io, police.uk, FixMyStreet, flood, planning, TfL
-            -> synthesize: drop unsourced claims, dedupe, deterministic verdict
-            -> Parallel Responses API: 2-sentence summary from the findings only (falls back to fixed text)
-            -> Report (with satellite view of the address)
+### Architecture
+
+```mermaid
+flowchart TD
+    U["Renter"] --> W["Wizard UI<br/>app/page.tsx · CheckForm.tsx<br/>name, address, stage + optional answers"]
+    W -->|"GET /api/check (Server-Sent Events)"| API["API route<br/>app/api/check/route.ts<br/>validates answers (advice.ts)"]
+    API --> ORC["Orchestrator<br/>lib/orchestrate.ts"]
+    REG[("Source registry<br/>sources/london.json")] -->|"which sources are enabled,<br/>coverage, privacy rules"| ORC
+
+    subgraph LANDLORD["Landlord sources (run in parallel)"]
+        direction LR
+        P1["Reviews and news<br/>parallel.ts"]
+        P2["Enforcement records<br/>rogueChecker.ts"]
+        P3["Company records<br/>companiesHouse.ts"]
+        T["Tribunal decisions<br/>tribunals.ts"]
+        G["Insolvency notices<br/>gazette.ts"]
+    end
+
+    subgraph AREA["Area sources (area.ts, run in parallel)"]
+        direction LR
+        A1["postcodes.io<br/>council, ward, region"]
+        A2["police.uk<br/>street crime"]
+        A3["FixMyStreet<br/>street reports"]
+        A4["Environment Agency<br/>flood risk"]
+        A5["London Datahub<br/>planning"]
+        A6["TfL<br/>journey time"]
+    end
+
+    ORC --> LANDLORD
+    ORC --> AREA
+    P1 & P2 & P3 -->|"Search API"| PAR(["Parallel"])
+    T -->|"GOV.UK Search API"| GOV(["GOV.UK"])
+    G --> GAZ(["The Gazette"])
+    P3 -.->|"if key set"| CH(["Companies House API"])
+
+    LANDLORD --> MATCH["Name matching and cleaning<br/>lib/match.ts<br/>exact phrase 0.95 · words only 0.6 · dedupe by URL"]
+    MATCH --> SYN["Synthesis<br/>lib/synthesize.ts<br/>deterministic verdict from confident findings"]
+    AREA --> SYN
+    SYN --> SUM["Plain-English summary<br/>Parallel Responses API<br/>findings only, fixed-text fallback"]
+    SUM --> MEAN["What this means for you<br/>lib/meaning.ts · advice.ts"]
+    MEAN --> R["Report<br/>components/ReportCard.tsx"]
+    R --> DONE["Renter sees: verdict, what it means,<br/>checklist, area, sources"]
 ```
 
-Core rules:
+### What happens on one check
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Renter
+    participant UI as Wizard UI
+    participant API as /api/check
+    participant O as Orchestrator
+    participant S as Sources
+    participant P as Parallel
+    Renter->>UI: answers 6 questions
+    UI->>API: EventSource ?q=…&address=…&stage=…
+    API->>API: validate (400 with per-field errors)
+    API->>O: runCheck(name, answers)
+    O->>O: read registry, skip sources that do not apply
+    par every enabled source
+        O->>S: run(name, answers)
+        S->>P: search (max 3 at once, retries)
+        P-->>S: ranked URLs + excerpts
+        S-->>O: findings, or no_data / not_checked / error
+        O-->>UI: progress event (live tick)
+    end
+    O->>P: summarise confident findings only
+    P-->>O: 2 sentences (or fall back to fixed text)
+    O-->>UI: report event
+    UI-->>Renter: verdict, what it means, checklist, area, sources
+```
+
+### Layers
+
+| Layer | File | Job |
+|---|---|---|
+| Intake | `components/CheckForm.tsx`, `lib/advice.ts` | Six-step wizard. Name, address and stage are required. Validated in the browser and again on the server. |
+| Registry | `sources/london.json`, `lib/registry.ts` | Lists every source with access type, coverage, join keys and terms risk. Adding a source is one entry here, plus a connector if it needs new code. Visible at `/sources`. |
+| Orchestrator | `lib/orchestrate.ts` | Runs every enabled source in parallel, streams progress, records a typed status for each. |
+| Connectors | `lib/sources/*.ts` | One file per source. Same signature: `(name, answers) => { findings }`. |
+| Parallel client | `lib/parallel.ts` | Search and Responses APIs. Max 3 concurrent calls, retries on 429, timeouts and 5xx, falls back to simpler request shapes. |
+| Matching | `lib/match.ts` | Keeps a result only if the landlord's name is in it. Scores confidence, strips page clutter, removes duplicates. |
+| Synthesis | `lib/synthesize.ts` | Drops unsourced findings and sets the verdict from rules. |
+| Meaning | `lib/meaning.ts`, `lib/advice.ts` | Turns findings and answers into plain-English takeaways, warnings and a checklist. |
+| Report | `components/ReportCard.tsx` | Verdict, what this means for you (sources in dropdowns), checklist, area, how we checked. |
+
+### Source statuses
+
+Every source ends in one of four states, and the report keeps them apart:
+
+| Status | Meaning | Example |
+|---|---|---|
+| `ok` | Looked and found something | 3 tribunal decisions |
+| `no_data` | Looked and found nothing | no insolvency notices |
+| `not_checked` | Did not look, with a reason | London-only list for a Manchester address; web research on a private individual |
+| `error` | Tried and failed | Parallel timed out |
+
+"Nothing found" and "could not check" are different statements, so the report never merges them.
+
+### Verdict rules
+
+| Verdict | When |
+|---|---|
+| 🔴 Records found | At least one confident enforcement finding (fine, prosecution, civil penalty, tribunal, banning order) |
+| 🟠 Some concerns | Confident negative findings, but no enforcement |
+| 🟢 No concerns found | Confident findings, none negative |
+| ⚪ Unverified | No confident findings |
+
+A finding is confident when the whole name appears as a phrase (0.95). When only the separate words appear (0.6), it is shown as a "possible match" and never counts.
+
+### Debugging endpoints
+
+| Endpoint | Shows |
+|---|---|
+| `/api/health` | Whether the Parallel key is loaded and which request shapes work (never shows the key) |
+| `/api/debug?q=<name>` | Raw Parallel results for a name, and whether each passed the name filter |
+| `/sources` | The source registry |
+
+### Safety rules
 - **No source means no claim.** Findings without a valid URL are dropped.
 - **Name must match.** A result is kept only if every distinctive word of the name appears in it
   (legal suffixes like Ltd are ignored), so "Acme Lettings" never matches "Acme Anvils".
