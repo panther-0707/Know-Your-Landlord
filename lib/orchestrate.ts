@@ -37,6 +37,9 @@ const LABELS: Partial<Record<SourceName, string>> = {
 
 type SourceOutcome = { findings: Finding[]; checked: CheckedSource };
 
+/** Keep error text short enough for the report. Never contains the key (only status + response body). */
+const short = (text: string) => (text.length > 140 ? `${text.slice(0, 139)}…` : text);
+
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 async function runSource(
@@ -65,7 +68,7 @@ async function runSource(
     if (err instanceof NotChecked) return { findings: [], checked: done("not_checked", 0, `${label}: skipped`, err.message) };
     const reason = err instanceof Error ? err.message : "unknown error";
     console.warn(`[${name}] failed:`, reason);
-    return { findings: [], checked: done("error", 0, `${label}: could not check`, "The source did not respond") };
+    return { findings: [], checked: done("error", 0, `${label}: could not check (${short(reason)})`, short(reason)) };
   }
 }
 

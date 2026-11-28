@@ -1,5 +1,5 @@
 import type { Finding, RenterContext, SourceResult } from "@/lib/schema";
-import { parallelSearch } from "@/lib/parallel";
+import { parallelSearch, searchSettled } from "@/lib/parallel";
 import { ENFORCEMENT, dedupeByUrl, resultsToFindings } from "@/lib/match";
 import { individualResearchAllowed, looksLikeIndividual } from "@/lib/registry";
 import { sampleFindings, sleep, useSampleData } from "./sample";
@@ -17,7 +17,7 @@ export async function checkRogueLandlordList(subject: string, _ctx: RenterContex
     return { findings: sampleFindings("enforcement") };
   }
 
-  const [checker, tribunals, wider] = await Promise.all([
+  const [checker, tribunals, wider] = await searchSettled([
     parallelSearch({
       objective: `Entries for "${subject}" on the Mayor of London's Rogue Landlord and Agent Checker (fines, prosecutions, redress scheme expulsions).`,
       queries: [`${subject} rogue landlord checker`, `${subject} civil penalty`],
