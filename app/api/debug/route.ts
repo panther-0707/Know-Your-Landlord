@@ -2,6 +2,8 @@ import { parallelSearch } from "@/lib/parallel";
 import { ENFORCEMENT, keyTokens, matchOf, mentions } from "@/lib/match";
 
 export const dynamic = "force-dynamic";
+// A check runs several searches plus a summary (about 10 to 25s). Allow up to 60s on Vercel.
+export const maxDuration = 60;
 
 /**
  * GET /api/debug?q=<landlord name>
