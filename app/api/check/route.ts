@@ -1,22 +1,27 @@
 import { runCheck } from "@/lib/orchestrate";
+import { parseContext } from "@/lib/advice";
 import type { ProgressEvent } from "@/lib/schema";
 
 export const dynamic = "force-dynamic";
 
-/** GET /api/check?q=<landlord name>  ->  Server-Sent Events stream of ProgressEvent. */
+/**
+ * GET /api/check?q=<name>&address=<address>&stage=<stage>[&upfront=a,b][&rent=<n>][&deposit=<n>][&commute=<c>]
+ * Required: q, address, stage. Streams Server-Sent Events (ProgressEvent).
+ */
 export async function GET(request: Request) {
-  const q = new URL(request.url).searchParams.get("q")?.trim();
-  if (!q || q.length > 200) {
-    return new Response("Provide a landlord name in ?q= (max 200 chars)", { status: 400 });
+  const parsed = parseContext(new URL(request.url).searchParams);
+  if (!parsed.ok) {
+    return Response.json({ errors: parsed.errors }, { status: 400 });
   }
 
+  const { subject, ctx } = parsed;
   const encoder = new TextEncoder();
   const stream = new ReadableStream({
     async start(controller) {
       const emit = (event: ProgressEvent) =>
         controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
       try {
-        await runCheck(q, emit);
+        await runCheck(subject, ctx, emit);
       } catch (err) {
         emit({ type: "error", message: err instanceof Error ? err.message : "Something went wrong" });
       } finally {

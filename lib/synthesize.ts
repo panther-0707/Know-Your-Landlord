@@ -1,4 +1,5 @@
-import type { Finding, Report, Verdict } from "./schema";
+import type { CheckedSource, Finding, RenterContext, Report, Verdict } from "./schema";
+import { buildNextSteps, buildWarnings } from "./advice";
 
 function hasValidSource(f: Finding): boolean {
   try {
@@ -25,13 +26,20 @@ const SUMMARIES: Record<Verdict, string> = {
 };
 
 /**
- * Merge source findings into one report.
+ * Merge source findings and the renter's answers into one report.
  * Rule: no source means no claim, so findings without a valid URL are dropped.
+ * The verdict depends only on sourced findings. The renter's answers add warnings and next steps.
  *
  * TODO (optional): use an LLM here to write a nicer plain-English summary,
  * but keep the verdict rules above deterministic.
  */
-export function synthesize(subject: string, all: Finding[], isSample: boolean): Report {
+export function synthesize(
+  subject: string,
+  all: Finding[],
+  checked: CheckedSource[],
+  context: RenterContext,
+  isSample: boolean,
+): Report {
   const findings = all.filter(hasValidSource);
   const verdict = pickVerdict(findings);
   return {
@@ -39,6 +47,10 @@ export function synthesize(subject: string, all: Finding[], isSample: boolean): 
     verdict,
     summary: isSample ? `Demo data only, not real findings. ${SUMMARIES[verdict]}` : SUMMARIES[verdict],
     findings,
+    checked,
+    warnings: buildWarnings(context),
+    nextSteps: buildNextSteps(context, verdict),
+    context,
     isSample,
     generatedAt: new Date().toISOString(),
   };

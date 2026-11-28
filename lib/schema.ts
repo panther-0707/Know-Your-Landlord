@@ -1,9 +1,10 @@
 // The contract every part of the app is built around.
 // Rule: no source means no claim. A Finding without a sourceUrl is dropped in synthesize.ts.
+// Owner: Person C. Tell A and B before changing anything here.
 
 export type Verdict = "green" | "amber" | "red" | "unverified";
 
-export type FindingCategory = "enforcement" | "company" | "reputation";
+export type FindingCategory = "enforcement" | "company" | "reputation" | "property";
 
 export type Finding = {
   category: FindingCategory;
@@ -17,18 +18,71 @@ export type Finding = {
   sentiment?: "negative" | "neutral" | "positive";
 };
 
+// ---------- What the renter tells us (the intake questions) ----------
+
+export type Stage = "browsing" | "viewing" | "offer" | "paid" | "living";
+
+export type UpfrontPayment =
+  | "holding"
+  | "deposit"
+  | "rent_advance"
+  | "fees"
+  | "personal_account"
+  | "none";
+
+export type Commute = "public_transport" | "car" | "bike" | "walk" | "remote";
+
+export type RenterContext = {
+  /** Required. Address or postcode of the property. */
+  address: string;
+  /** Required. Where the renter is in the process. */
+  stage: Stage;
+  /** Optional. What they have been asked to pay. */
+  upfront: UpfrontPayment[];
+  /** Optional. £ per month. */
+  monthlyRent?: number;
+  /** Optional. £ deposit or holding deposit being asked for. */
+  depositAsked?: number;
+  /** Optional. How they travel day to day. */
+  commute?: Commute;
+};
+
+/** A point of advice generated from the renter's answers (not a claim about the landlord). */
+export type Advice = {
+  level: "warning" | "info";
+  text: string;
+  sourceUrl?: string;
+  sourceName?: string;
+};
+
+// ---------- The report ----------
+
+export type SourceName = "parallel" | "rogueChecker" | "companiesHouse";
+
+export type CheckedSource = {
+  source: SourceName;
+  label: string;
+  count: number;
+  status: "done" | "error";
+};
+
 export type Report = {
   subject: string;
   verdict: Verdict;
   /** Two cautious sentences. */
   summary: string;
   findings: Finding[];
+  /** Every source we searched, including ones with zero results. */
+  checked: CheckedSource[];
+  /** Rule-based flags from the renter's answers. */
+  warnings: Advice[];
+  /** Practical next steps, tailored to the renter's answers. */
+  nextSteps: string[];
+  context: RenterContext;
   /** True when the data came from data/sample.json rather than live sources. */
   isSample: boolean;
   generatedAt: string;
 };
-
-export type SourceName = "parallel" | "rogueChecker" | "companiesHouse";
 
 export type ProgressEvent =
   | { type: "progress"; source: SourceName; status: "started" | "done" | "error"; message: string }

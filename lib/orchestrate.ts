@@ -1,4 +1,11 @@
-import type { Finding, ProgressEvent, SourceName, SourceResult } from "./schema";
+import type {
+  CheckedSource,
+  Finding,
+  ProgressEvent,
+  RenterContext,
+  SourceName,
+  SourceResult,
+} from "./schema";
 import { synthesize } from "./synthesize";
 import { researchWithParallel } from "./sources/parallel";
 import { checkRogueLandlordList } from "./sources/rogueChecker";
@@ -13,10 +20,12 @@ const SOURCES: { name: SourceName; label: string; run: (s: string) => Promise<So
   { name: "companiesHouse", label: "Looking up company records", run: lookupCompany },
 ];
 
+type SourceOutcome = { findings: Finding[]; checked: CheckedSource };
+
 /** Runs all sources in parallel, streams progress, then emits the merged report. */
-export async function runCheck(subject: string, emit: Emit): Promise<void> {
-  const results = await Promise.all(
-    SOURCES.map(async (source): Promise<Finding[]> => {
+export async function runCheck(subject: string, ctx: RenterContext, emit: Emit): Promise<void> {
+  const outcomes = await Promise.all(
+    SOURCES.map(async (source): Promise<SourceOutcome> => {
       emit({ type: "progress", source: source.name, status: "started", message: `${source.label}...` });
       try {
         const { findings } = await source.run(subject);
@@ -26,14 +35,22 @@ export async function runCheck(subject: string, emit: Emit): Promise<void> {
           status: "done",
           message: `${source.label}: ${findings.length} finding${findings.length === 1 ? "" : "s"}`,
         });
-        return findings;
+        return {
+          findings,
+          checked: { source: source.name, label: source.label, count: findings.length, status: "done" },
+        };
       } catch (err) {
         const reason = err instanceof Error ? err.message : "unknown error";
         emit({ type: "progress", source: source.name, status: "error", message: `${source.label} failed: ${reason}` });
-        return [];
+        return {
+          findings: [],
+          checked: { source: source.name, label: source.label, count: 0, status: "error" },
+        };
       }
     }),
   );
 
-  emit({ type: "report", report: synthesize(subject, results.flat(), useSampleData()) });
+  const findings = outcomes.flatMap((o) => o.findings);
+  const checked = outcomes.map((o) => o.checked);
+  emit({ type: "report", report: synthesize(subject, findings, checked, ctx, useSampleData()) });
 }
