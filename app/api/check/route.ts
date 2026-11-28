@@ -5,7 +5,7 @@ import type { ProgressEvent } from "@/lib/schema";
 export const dynamic = "force-dynamic";
 
 /**
- * GET /api/check?q=<name>&address=<address>&stage=<stage>[&upfront=a,b][&rent=<n>][&deposit=<n>][&commute=<c>]
+ * GET /api/check?q=<name>&address=<address>&stage=<stage>[&upfront=a,b][&rent=<n>][&deposit=<n>][&commute=<c>][&commuteTo=<postcode>]
  * Required: q, address, stage. Streams Server-Sent Events (ProgressEvent).
  */
 export async function GET(request: Request) {

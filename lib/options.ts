@@ -26,6 +26,15 @@ export const COMMUTE_OPTIONS: { value: Commute; label: string }[] = [
   { value: "remote", label: "Mostly work from home" },
 ];
 
+/** A full UK postcode, e.g. "EC2M 7PY" (with or without the space). */
+const FULL_POSTCODE = /^([A-Z]{1,2}\d[A-Z\d]?)\s*(\d[A-Z]{2})$/i;
+
+/** Returns the postcode as "EC2M 7PY", or undefined when the text is not a full postcode. */
+export function normalisePostcode(raw: string): string | undefined {
+  const m = raw.trim().match(FULL_POSTCODE);
+  return m ? `${m[1]} ${m[2]}`.toUpperCase() : undefined;
+}
+
 export const STAGE_VALUES = STAGE_OPTIONS.map((o) => o.value);
 export const UPFRONT_VALUES = UPFRONT_OPTIONS.map((o) => o.value);
 export const COMMUTE_VALUES = COMMUTE_OPTIONS.map((o) => o.value);

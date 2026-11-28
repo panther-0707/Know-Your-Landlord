@@ -16,6 +16,8 @@ import { hasParallelKey, parallelAnswer } from "./parallel";
 import { researchWithParallel } from "./sources/parallel";
 import { checkRogueLandlordList } from "./sources/rogueChecker";
 import { lookupCompany } from "./sources/companiesHouse";
+import { findTribunalDecisions } from "./sources/tribunals";
+import { findInsolvencyNotices } from "./sources/gazette";
 import { lookupArea } from "./sources/area";
 import { useSampleData } from "./sources/sample";
 
@@ -26,12 +28,16 @@ const CONNECTORS: Partial<Record<SourceName, Source>> = {
   parallel: researchWithParallel,
   rogueChecker: checkRogueLandlordList,
   companiesHouse: lookupCompany,
+  tribunals: findTribunalDecisions,
+  gazette: findInsolvencyNotices,
 };
 
 const LABELS: Partial<Record<SourceName, string>> = {
   parallel: "Searching reviews and news",
   rogueChecker: "Checking enforcement records",
   companiesHouse: "Looking up company records",
+  tribunals: "Checking property tribunal decisions",
+  gazette: "Checking insolvency notices",
   area: "Looking up the area",
 };
 

@@ -32,6 +32,16 @@ function monthLabel(ym?: string): string {
   return new Date(y, (m || 1) - 1, 1).toLocaleDateString("en-GB", { month: "long", year: "numeric" });
 }
 
+function dayLabel(iso?: string): string {
+  if (!iso) return "";
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(y, (m || 1) - 1, d || 1).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+}
+
 function AreaSection({ area }: { area: AreaInfo }) {
   const mapsUrl = `https://www.google.com/maps/@${area.lat},${area.lng},180m/data=!3m1!1e3`;
   return (
@@ -74,6 +84,122 @@ function AreaSection({ area }: { area: AreaInfo }) {
             <div>
               <dt>Ward</dt>
               <dd>{area.ward}</dd>
+            </div>
+          )}
+          {area.commute && (
+            <div>
+              <dt>Commute to {area.commute.to}</dt>
+              <dd>
+                {area.commute.minutes != null ? (
+                  <>
+                    About {area.commute.minutes}
+                    {area.commute.slowestMinutes && area.commute.slowestMinutes !== area.commute.minutes
+                      ? ` to ${area.commute.slowestMinutes}`
+                      : ""}{" "}
+                    minutes by {area.commute.mode}
+                    {area.commute.route ? `, via ${area.commute.route}` : ""}.
+                  </>
+                ) : (
+                  <>No route found by {area.commute.mode}.</>
+                )}{" "}
+                <span className="muted">{area.commute.when}.</span>
+                <span className="source">
+                  Source:{" "}
+                  <a href={area.commute.sourceUrl} target="_blank" rel="noreferrer">
+                    Transport for London
+                  </a>
+                </span>
+              </dd>
+            </div>
+          )}
+          {area.flood && (
+            <div>
+              <dt>Flood risk</dt>
+              <dd>
+                Long-term risk for this postcode: <strong>{area.flood.longTerm.band}</strong>
+                {(area.flood.longTerm.high > 0 || area.flood.longTerm.medium > 0) && (
+                  <>
+                    {" "}
+                    ({area.flood.longTerm.high} high / {area.flood.longTerm.medium} medium properties
+                    counted in the postcode)
+                  </>
+                )}
+                .
+                {area.flood.alerts.length > 0 ? (
+                  <ul className="crime-list">
+                    {area.flood.alerts.map((a) => (
+                      <li key={a.area + a.severity}>
+                        Live {a.severity.toLowerCase()}: {a.area}
+                        {a.raised ? ` (raised ${dayLabel(a.raised)})` : ""}
+                      </li>
+                    ))}
+                  </ul>
+                ) : area.flood.warningArea ? (
+                  <span className="muted"> No live alerts. Area: {area.flood.warningArea}.</span>
+                ) : (
+                  <span className="muted"> No live flood alerts nearby.</span>
+                )}
+                <span className="source">
+                  Source:{" "}
+                  <a href={area.flood.sourceUrl} target="_blank" rel="noreferrer">
+                    Environment Agency / GOV.UK
+                  </a>
+                  . Risk is for the postcode area, not a single building.
+                </span>
+              </dd>
+            </div>
+          )}
+          {area.planning && area.planning.total > 0 && (
+            <div>
+              <dt>Planning applications within {area.planning.radiusMetres} m</dt>
+              <dd>
+                {area.planning.total.toLocaleString("en-GB")} in the last two years
+                {area.planning.apps.length > 0 && (
+                  <ul className="crime-list">
+                    {area.planning.apps.slice(0, 3).map((a) => (
+                      <li key={a.ref}>
+                        {a.borough} {a.ref}
+                        {a.date ? ` (${dayLabel(a.date)})` : ""}: {a.description}
+                        {a.status ? ` — ${a.status}` : ""}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <span className="source">
+                  Source:{" "}
+                  <a href={area.planning.sourceUrl} target="_blank" rel="noreferrer">
+                    Planning London Datahub
+                  </a>
+                  . Nearby building work can mean months of noise and scaffolding.
+                </span>
+              </dd>
+            </div>
+          )}
+          {area.streetReports && area.streetReports.total > 0 && (
+            <div>
+              <dt>Street problems within {area.streetReports.radiusKm} km</dt>
+              <dd>
+                {area.streetReports.total} recent report{area.streetReports.total === 1 ? "" : "s"}
+                {area.streetReports.oldest && area.streetReports.newest
+                  ? ` (${dayLabel(area.streetReports.oldest)} to ${dayLabel(area.streetReports.newest)})`
+                  : ""}
+                {area.streetReports.top.length > 0 && (
+                  <ul className="crime-list">
+                    {area.streetReports.top.map((c) => (
+                      <li key={c.category}>
+                        {c.category}: {c.count}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <span className="source">
+                  Source:{" "}
+                  <a href={area.streetReports.sourceUrl} target="_blank" rel="noreferrer">
+                    FixMyStreet
+                  </a>
+                  . Only covers reports made on that site, so this is not a score for the street.
+                </span>
+              </dd>
             </div>
           )}
           {area.crime && (

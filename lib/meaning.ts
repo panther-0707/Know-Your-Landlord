@@ -96,11 +96,12 @@ const RX = {
 function themeOf(f: Finding): ThemeId {
   const text = `${f.claim} ${f.excerpt ?? ""}`;
   if (f.category === "company") return RX.companyRisk.test(text) || f.sentiment === "negative" ? "company_risk" : "company_ok";
-  if (f.category === "enforcement") {
+  // Tribunal decisions about the address (property category) and council or court action (enforcement).
+  if (f.category === "enforcement" || f.category === "property") {
     if (RX.safety.test(text)) return "safety";
-    if (RX.licensing.test(text)) return "licensing";
+    if (RX.licensing.test(text) || /\brent repayment|prohibition order|banning order\b/i.test(text)) return "licensing";
     if (RX.fees.test(text)) return "fees";
-    return "enforcement";
+    if (f.category === "enforcement" || /\btribunal\b/i.test(text)) return "enforcement";
   }
   if (f.sentiment === "negative") {
     if (RX.repairs.test(text)) return "repairs";

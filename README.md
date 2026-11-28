@@ -13,9 +13,11 @@ your answers, and a source link on every claim.
 ```
 Wizard UI -> /api/check (SSE, live progress)
                ├─ parallel.ts        Parallel Search: reviews, complaints, news
-               ├─ rogueChecker.ts    Parallel Search: London Rogue Landlord Checker, tribunals, fines
+               ├─ rogueChecker.ts    Parallel Search: London Rogue Landlord Checker + fines
+               ├─ tribunals.ts       GOV.UK Search API: property tribunal decisions by address
                ├─ companiesHouse.ts  Companies House API, or Parallel Search on the CH site
-               └─ area.ts            postcodes.io (council, ward) + police.uk (street crime)
+               ├─ gazette.ts         The Gazette: corporate insolvency notices
+               └─ area.ts            postcodes.io, police.uk, FixMyStreet, flood, planning, TfL
             -> synthesize: drop unsourced claims, dedupe, deterministic verdict
             -> Parallel Responses API: 2-sentence summary from the findings only (falls back to fixed text)
             -> Report (with satellite view of the address)
@@ -66,9 +68,10 @@ curl -N "http://localhost:3000/api/check?q=Foxtons&address=E2%207AA&stage=viewin
 
 ## Room to grow
 
-- Insurance and deposit-dispute history, and landlord credit checks (needs consent and a lawful basis)
-- Facebook groups and Nextdoor posts about the building
-- AI analysis of satellite and street imagery (rubbish, potholes, damp signs)
-- HMO licence register scan per council, bin collection schedule
+- EPC band and Ofcom broadband/mobile (free keys; documented in `sources/london.json`)
+- Defra noise maps, Google/Trustpilot agent reviews
+- Landlord credit checks (needs consent and a lawful basis) and paid CCJ lookups
+- Nextdoor Search API if access is granted; Facebook groups stay off (API removed)
+- HMO licence register scan per council
 - Saved landlords with alerts for new records, tenant-submitted reviews
 - Coverage beyond London's enforcement list
