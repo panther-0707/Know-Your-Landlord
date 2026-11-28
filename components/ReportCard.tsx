@@ -1,6 +1,7 @@
 /* eslint-disable @next/next/no-img-element */
-import type { AreaInfo, CheckStatus, CheckedSource, Finding, FindingCategory, Report } from "@/lib/schema";
+import type { AreaInfo, CheckStatus, CheckedSource, Report } from "@/lib/schema";
 import { MATCH_THRESHOLD } from "@/lib/schema";
+import { takeawaysFrom } from "@/lib/meaning";
 
 const VERDICT_LABEL = {
   green: "No concerns found",
@@ -9,41 +10,11 @@ const VERDICT_LABEL = {
   unverified: "Unverified",
 } as const;
 
-const CATEGORY_LABEL: Record<FindingCategory, string> = {
-  enforcement: "Enforcement records",
-  company: "Company records",
-  reputation: "News and reviews",
-  property: "Property records",
-};
-
-const CATEGORY_ORDER: FindingCategory[] = ["enforcement", "company", "property", "reputation"];
-
 function SourceLink({ url, name }: { url: string; name?: string }) {
   return (
     <a href={url} target="_blank" rel="noreferrer">
       {name ?? url}
     </a>
-  );
-}
-
-function FindingsGroup({ category, items }: { category: FindingCategory; items: Finding[] }) {
-  if (items.length === 0) return null;
-  return (
-    <div className="findings-group">
-      <h3>{CATEGORY_LABEL[category]}</h3>
-      <ul className="findings">
-        {items.map((f, i) => (
-          <li key={i}>
-            <p className="claim">{f.claim}</p>
-            {f.excerpt && f.excerpt !== f.claim && <blockquote className="excerpt">{f.excerpt}</blockquote>}
-            <p className="source">
-              Source: <SourceLink url={f.sourceUrl} name={f.sourceName} />
-              {f.date ? ` (${f.date})` : ""}
-            </p>
-          </li>
-        ))}
-      </ul>
-    </div>
   );
 }
 
@@ -148,6 +119,7 @@ function statusText(c: CheckedSource): string {
 export function ReportCard({ report }: { report: Report }) {
   const confident = report.findings.filter((f) => (f.match?.confidence ?? 1) >= MATCH_THRESHOLD);
   const possible = report.findings.filter((f) => (f.match?.confidence ?? 1) < MATCH_THRESHOLD);
+  const takeaways = takeawaysFrom(confident);
   return (
     <article className="report">
       <header className={`verdict-banner ${report.verdict}`}>
@@ -156,7 +128,7 @@ export function ReportCard({ report }: { report: Report }) {
         <p className="address">{report.context.address}</p>
         <p className="summary">{report.summary}</p>
         {report.aiSummary && (
-          <p className="ai-note">Summary written by Parallel from the sourced findings below.</p>
+          <p className="ai-note">Summary written by Parallel from the sources below.</p>
         )}
       </header>
 
@@ -166,62 +138,48 @@ export function ReportCard({ report }: { report: Report }) {
         </p>
       )}
 
-      {report.area && <AreaSection area={report.area} />}
-
-      {report.warnings.length > 0 && (
-        <section className="section">
-          <h3>Worth knowing from your answers</h3>
-          <ul className="advice">
-            {report.warnings.map((w, i) => (
-              <li key={i} className={w.level}>
-                <p>{w.text}</p>
-                {w.sourceUrl && (
-                  <p className="source">
-                    Source: <SourceLink url={w.sourceUrl} name={w.sourceName} />
-                  </p>
-                )}
+      <section className="section">
+        <h3>What this means for you</h3>
+        {takeaways.length === 0 ? (
+          <p className="empty">
+            {report.checked.some((c) => c.status === "not_checked" || c.status === "error")
+              ? "We found nothing confident about this name, but some sources could not be checked (see How we checked)."
+              : "We found no public records about this name. That is not a guarantee, so still follow the steps below."}
+          </p>
+        ) : (
+          <ul className="takeaways">
+            {takeaways.map((t) => (
+              <li key={t.id} className={`takeaway ${t.level}`}>
+                <p className="takeaway-title">{t.title}</p>
+                <p className="takeaway-action">
+                  <strong>What to do:</strong> {t.action}
+                </p>
+                <details className="sources-dropdown">
+                  <summary>
+                    See {t.findings.length} source{t.findings.length === 1 ? "" : "s"}
+                  </summary>
+                  <ul className="findings">
+                    {t.findings.map((f, i) => (
+                      <li key={i}>
+                        <p className="claim">{f.claim}</p>
+                        {f.excerpt && f.excerpt !== f.claim && <blockquote className="excerpt">{f.excerpt}</blockquote>}
+                        <p className="source">
+                          <SourceLink url={f.sourceUrl} name={f.sourceName} />
+                          {f.date ? ` · ${f.date.slice(0, 10)}` : ""}
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
               </li>
             ))}
           </ul>
-        </section>
-      )}
-
-      <section className="section">
-        <h3>What we checked</h3>
-        <ul className="checked">
-          {report.checked.map((c) => (
-            <li key={c.source} className={c.status}>
-              <span className="mark" aria-hidden="true">
-                {STATUS_MARK[c.status]}
-              </span>
-              <span>
-                {c.label}
-                {c.reason && c.status !== "ok" && <span className="reason"> · {c.reason}</span>}
-              </span>
-              <span className="count">{statusText(c)}</span>
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      <section className="section">
-        <h3>Findings</h3>
-        {confident.length === 0 ? (
-          <p className="empty">
-            {report.checked.some((c) => c.status === "not_checked" || c.status === "error")
-              ? "No confident matches in the sources we could check. Some sources were not checked (see above)."
-              : "No public records were found for this name in the sources we checked."}
-          </p>
-        ) : (
-          CATEGORY_ORDER.map((cat) => (
-            <FindingsGroup key={cat} category={cat} items={confident.filter((f) => f.category === cat)} />
-          ))
         )}
         {possible.length > 0 && (
           <details className="possible">
             <summary>
-              {possible.length} possible match{possible.length === 1 ? "" : "es"} (may be a different business, not
-              used in the rating)
+              {possible.length} possible match{possible.length === 1 ? "" : "es"}: may be a different business, so not
+              used in the rating
             </summary>
             <ul className="findings">
               {possible.map((f, i) => (
@@ -229,7 +187,7 @@ export function ReportCard({ report }: { report: Report }) {
                   <p className="claim">{f.claim}</p>
                   {f.excerpt && f.excerpt !== f.claim && <blockquote className="excerpt">{f.excerpt}</blockquote>}
                   <p className="source">
-                    Source: <SourceLink url={f.sourceUrl} name={f.sourceName} />
+                    <SourceLink url={f.sourceUrl} name={f.sourceName} />
                   </p>
                 </li>
               ))}
@@ -238,13 +196,62 @@ export function ReportCard({ report }: { report: Report }) {
         )}
       </section>
 
+      {report.warnings.length > 0 && (
+        <section className="section">
+          <h3>Based on what you told us</h3>
+          <ul className="advice">
+            {report.warnings.map((w, i) => (
+              <li key={i} className={w.level}>
+                <p>{w.text}</p>
+                {w.sourceUrl && (
+                  <details className="sources-dropdown">
+                    <summary>See source</summary>
+                    <p className="source">
+                      <SourceLink url={w.sourceUrl} name={w.sourceName} />
+                    </p>
+                  </details>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       <section className="section">
-        <h3>Before you pay</h3>
+        <h3>Your checklist before you pay</h3>
         <ul className="steps">
           {report.nextSteps.map((s, i) => (
             <li key={i}>{s}</li>
           ))}
         </ul>
+      </section>
+
+      {report.area && <AreaSection area={report.area} />}
+
+      <section className="section">
+        <details className="how-checked">
+          <summary>
+            <h3>How we checked</h3>
+            <span className="count">
+              {report.checked.filter((c) => c.status === "ok" || c.status === "no_data").length} of{" "}
+              {report.checked.length} sources checked
+            </span>
+          </summary>
+          <ul className="checked">
+            {report.checked.map((c) => (
+              <li key={c.source} className={c.status}>
+                <span className="mark" aria-hidden="true">
+                  {STATUS_MARK[c.status]}
+                </span>
+                <span>
+                  {c.label}
+                  {c.reason && c.status !== "ok" && <span className="reason"> · {c.reason}</span>}
+                </span>
+                <span className="count">{statusText(c)}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
       </section>
 
       <p className="disclaimer">

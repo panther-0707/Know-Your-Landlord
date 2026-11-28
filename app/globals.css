@@ -197,6 +197,31 @@ input[aria-invalid="true"] { border-color: var(--red); }
 .possible summary { cursor: pointer; font-size: 14px; color: var(--muted); }
 .possible .findings { margin-top: 10px; }
 
+/* ---------- What this means for you ---------- */
+.takeaways { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.takeaway { padding: 14px 16px; border-radius: 10px; border: 1px solid var(--border); border-left: 5px solid var(--gray); background: #fff; }
+.takeaway.high { border-left-color: var(--red); background: #fdf3f2; }
+.takeaway.medium { border-left-color: var(--amber); background: #fdf7ec; }
+.takeaway.good { border-left-color: var(--green); background: #f1f8f2; }
+.takeaway-title { margin: 0; font-size: 17px; font-weight: 600; }
+.takeaway-action { margin: 6px 0 0; }
+.sources-dropdown { margin-top: 10px; }
+.sources-dropdown > summary {
+  display: inline-block; cursor: pointer; font-size: 14px; font-weight: 600; color: var(--accent);
+  padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px; background: #fff; list-style: none;
+}
+.sources-dropdown > summary::-webkit-details-marker { display: none; }
+.sources-dropdown > summary::after { content: " ▾"; }
+.sources-dropdown[open] > summary::after { content: " ▴"; }
+.sources-dropdown .findings { margin-top: 10px; padding: 4px 12px; background: #fff; border: 1px solid var(--border); border-radius: 8px; }
+.sources-dropdown .findings li:first-child { padding-top: 10px; }
+.how-checked > summary { display: flex; align-items: center; justify-content: space-between; cursor: pointer; list-style: none; }
+.how-checked > summary::-webkit-details-marker { display: none; }
+.how-checked > summary h3 { margin: 0; }
+.how-checked > summary h3::after { content: " ▾"; color: var(--muted); }
+.how-checked[open] > summary h3::after { content: " ▴"; }
+.how-checked .checked { margin-top: 10px; }
+
 /* ---------- Sources page ---------- */
 .sources-table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .sources-table th, .sources-table td { padding: 10px 8px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
