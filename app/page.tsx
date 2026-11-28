@@ -1,33 +1,33 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ProgressEvent, Report } from "@/lib/schema";
+import { CheckForm } from "@/components/CheckForm";
 import { ProgressFeed, type ProgressItem } from "@/components/ProgressFeed";
 import { ReportCard } from "@/components/ReportCard";
 
 export default function Home() {
-  const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(false);
   const [progress, setProgress] = useState<ProgressItem[]>([]);
   const [report, setReport] = useState<Report | null>(null);
   const [error, setError] = useState<string | null>(null);
   const sourceRef = useRef<EventSource | null>(null);
+  const resultsRef = useRef<HTMLDivElement>(null);
 
-  function start(e: React.FormEvent) {
-    e.preventDefault();
-    const q = query.trim();
-    if (!q) {
-      setError("Enter a landlord or agent name first.");
-      return;
-    }
+  useEffect(() => {
+    if (report) resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [report]);
 
+  useEffect(() => () => sourceRef.current?.close(), []);
+
+  function start(params: URLSearchParams) {
     sourceRef.current?.close();
     setError(null);
     setReport(null);
     setProgress([]);
     setLoading(true);
 
-    const es = new EventSource(`/api/check?q=${encodeURIComponent(q)}`);
+    const es = new EventSource(`/api/check?${params.toString()}`);
     sourceRef.current = es;
 
     es.onmessage = (msg) => {
@@ -59,25 +59,28 @@ export default function Home() {
 
   return (
     <main>
-      <h1>Know Your Landlord</h1>
-      <p className="tagline">Research a landlord or letting agent before you pay a deposit.</p>
+      <header className="hero">
+        <p className="eyebrow">Before you pay a deposit</p>
+        <h1>Know Your Landlord</h1>
+        <p className="tagline">
+          Check a landlord or letting agent against public records, with a source on every claim.
+        </p>
+      </header>
 
-      <form onSubmit={start}>
-        <input
-          type="text"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Landlord or letting agent name"
-          aria-label="Landlord or letting agent name"
-        />
-        <button type="submit" disabled={loading}>
-          {loading ? "Checking..." : "Check"}
-        </button>
-      </form>
+      <div className="card">
+        <CheckForm loading={loading} onSubmit={start} />
+      </div>
 
-      {error && <p style={{ color: "var(--red)" }}>{error}</p>}
-      <ProgressFeed items={progress} />
-      {report && <ReportCard report={report} />}
+      {error && (
+        <p className="error-banner" role="alert">
+          {error}
+        </p>
+      )}
+
+      <div ref={resultsRef}>
+        {loading && <ProgressFeed items={progress} />}
+        {report && <ReportCard report={report} />}
+      </div>
     </main>
   );
 }
