@@ -1,4 +1,5 @@
-import type { Finding, FindingCategory, Report } from "@/lib/schema";
+/* eslint-disable @next/next/no-img-element */
+import type { AreaInfo, Finding, FindingCategory, Report } from "@/lib/schema";
 
 const VERDICT_LABEL = {
   green: "No concerns found",
@@ -33,6 +34,7 @@ function FindingsGroup({ category, items }: { category: FindingCategory; items: 
         {items.map((f, i) => (
           <li key={i}>
             <p className="claim">{f.claim}</p>
+            {f.excerpt && f.excerpt !== f.claim && <blockquote className="excerpt">{f.excerpt}</blockquote>}
             <p className="source">
               Source: <SourceLink url={f.sourceUrl} name={f.sourceName} />
               {f.date ? ` (${f.date})` : ""}
@@ -44,6 +46,94 @@ function FindingsGroup({ category, items }: { category: FindingCategory; items: 
   );
 }
 
+/** Esri World Imagery export: a static satellite image for a small box around the point. */
+function satelliteUrl(lat: number, lng: number): string {
+  const dLat = 0.0018;
+  const dLng = dLat / Math.cos((lat * Math.PI) / 180);
+  const bbox = [lng - dLng, lat - dLat, lng + dLng, lat + dLat].map((n) => n.toFixed(6)).join(",");
+  return `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/export?bbox=${bbox}&bboxSR=4326&imageSR=3857&size=640,400&format=jpg&f=image`;
+}
+
+function monthLabel(ym?: string): string {
+  if (!ym) return "the latest month";
+  const [y, m] = ym.split("-").map(Number);
+  return new Date(y, (m || 1) - 1, 1).toLocaleDateString("en-GB", { month: "long", year: "numeric" });
+}
+
+function AreaSection({ area }: { area: AreaInfo }) {
+  const mapsUrl = `https://www.google.com/maps/@${area.lat},${area.lng},180m/data=!3m1!1e3`;
+  return (
+    <section className="section">
+      <h3>The area</h3>
+      <div className="area-grid">
+        <figure className="satellite">
+          <img
+            src={satelliteUrl(area.lat, area.lng)}
+            alt={`Satellite view around ${area.postcode}`}
+            loading="lazy"
+            onError={(e) => {
+              // If imagery can't load (offline, blocked network), show a plain placeholder instead.
+              const img = e.currentTarget;
+              img.removeAttribute("src");
+              img.alt = "";
+              img.parentElement?.classList.add("no-image");
+            }}
+          />
+          <span className="pin" aria-hidden="true" />
+          <figcaption>
+            Imagery: Esri, Maxar, Earthstar Geographics.{" "}
+            <a href={mapsUrl} target="_blank" rel="noreferrer">
+              Open in Google Maps
+            </a>
+          </figcaption>
+        </figure>
+        <dl className="area-facts">
+          <div>
+            <dt>Postcode</dt>
+            <dd>{area.postcode}</dd>
+          </div>
+          {area.council && (
+            <div>
+              <dt>Council</dt>
+              <dd>{area.council}</dd>
+            </div>
+          )}
+          {area.ward && (
+            <div>
+              <dt>Ward</dt>
+              <dd>{area.ward}</dd>
+            </div>
+          )}
+          {area.crime && (
+            <div>
+              <dt>Street crime within about 1 mile</dt>
+              <dd>
+                {area.crime.total.toLocaleString("en-GB")} reports in {monthLabel(area.crime.month)}
+                {area.crime.top.length > 0 && (
+                  <ul className="crime-list">
+                    {area.crime.top.map((c) => (
+                      <li key={c.category}>
+                        {c.category}: {c.count}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <span className="source">
+                  Source:{" "}
+                  <a href={area.crime.sourceUrl} target="_blank" rel="noreferrer">
+                    police.uk
+                  </a>
+                  . Busy town-centre areas always show higher numbers.
+                </span>
+              </dd>
+            </div>
+          )}
+        </dl>
+      </div>
+    </section>
+  );
+}
+
 export function ReportCard({ report }: { report: Report }) {
   return (
     <article className="report">
@@ -52,6 +142,9 @@ export function ReportCard({ report }: { report: Report }) {
         <h2>{report.subject}</h2>
         <p className="address">{report.context.address}</p>
         <p className="summary">{report.summary}</p>
+        {report.aiSummary && (
+          <p className="ai-note">Summary written by Parallel from the sourced findings below.</p>
+        )}
       </header>
 
       {report.isSample && (
@@ -59,6 +152,8 @@ export function ReportCard({ report }: { report: Report }) {
           Demo mode: these findings are sample data, not real information about this landlord.
         </p>
       )}
+
+      {report.area && <AreaSection area={report.area} />}
 
       {report.warnings.length > 0 && (
         <section className="section">
@@ -88,7 +183,13 @@ export function ReportCard({ report }: { report: Report }) {
               </span>
               <span>{c.label.replace(/^(\w)/, (m) => m.toUpperCase())}</span>
               <span className="count">
-                {c.status === "error" ? "could not check" : `${c.count} finding${c.count === 1 ? "" : "s"}`}
+                {c.status === "error"
+                  ? "could not check"
+                  : c.source === "area"
+                    ? c.count > 0
+                      ? "found"
+                      : "no postcode in address"
+                    : `${c.count} finding${c.count === 1 ? "" : "s"}`}
               </span>
             </li>
           ))}

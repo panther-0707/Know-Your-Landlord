@@ -1,5 +1,6 @@
-import type { CheckedSource, Finding, RenterContext, Report, Verdict } from "./schema";
+import type { AreaInfo, CheckedSource, Finding, RenterContext, Report, Verdict } from "./schema";
 import { buildNextSteps, buildWarnings } from "./advice";
+import { dedupeByUrl } from "./match";
 
 function hasValidSource(f: Finding): boolean {
   try {
@@ -25,13 +26,18 @@ const SUMMARIES: Record<Verdict, string> = {
   unverified: "We could not find enough public information to say either way. Treat this as unverified.",
 };
 
+/** Drop unsourced findings, and keep one finding per page across all sources. */
+export function cleanFindings(all: Finding[]): Finding[] {
+  return dedupeByUrl(all.filter(hasValidSource));
+}
+
+export { pickVerdict };
+
 /**
  * Merge source findings and the renter's answers into one report.
  * Rule: no source means no claim, so findings without a valid URL are dropped.
- * The verdict depends only on sourced findings. The renter's answers add warnings and next steps.
- *
- * TODO (optional): use an LLM here to write a nicer plain-English summary,
- * but keep the verdict rules above deterministic.
+ * The verdict depends only on sourced findings (deterministic). The renter's answers and the
+ * area data add warnings, context and next steps. `aiSummary`, when given, replaces the fixed text.
  */
 export function synthesize(
   subject: string,
@@ -39,18 +45,22 @@ export function synthesize(
   checked: CheckedSource[],
   context: RenterContext,
   isSample: boolean,
+  extras: { area?: AreaInfo; aiSummary?: string } = {},
 ): Report {
-  const findings = all.filter(hasValidSource);
+  const findings = cleanFindings(all);
   const verdict = pickVerdict(findings);
+  const base = extras.aiSummary?.trim() || SUMMARIES[verdict];
   return {
     subject,
     verdict,
-    summary: isSample ? `Demo data only, not real findings. ${SUMMARIES[verdict]}` : SUMMARIES[verdict],
+    summary: isSample ? `Demo data only, not real findings. ${base}` : base,
+    aiSummary: !!extras.aiSummary?.trim(),
     findings,
     checked,
-    warnings: buildWarnings(context),
-    nextSteps: buildNextSteps(context, verdict),
+    warnings: buildWarnings(context, extras.area),
+    nextSteps: buildNextSteps(context, verdict, extras.area),
     context,
+    area: extras.area,
     isSample,
     generatedAt: new Date().toISOString(),
   };

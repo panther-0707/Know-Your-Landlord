@@ -1,53 +1,74 @@
 # Know Your Landlord
 
-Research a landlord or letting agent before you pay a deposit.
+**"Carfax for your landlord."** Research a landlord or letting agent before you pay a deposit.
 Built at Deen Developers Build Circuit (Open build x Parallel track).
 
-Enter a name and the app checks several public sources in parallel, then returns a short
-report with a traffic-light verdict and a source link on every claim.
+Answer a few questions (landlord name, property address, where you are in the process, plus
+optional payment, rent and travel details). The app checks public sources in parallel and returns
+a one-page report: a traffic-light verdict, a plain-English summary, area facts, warnings based on
+your answers, and a source link on every claim.
 
 ## How it works
 
 ```
-Browser UI -> /api/check (SSE) -> 3 sources in parallel -> synthesize -> Report
-                                   - parallel.ts        (web research + citations)
-                                   - rogueChecker.ts    (London enforcement records)
-                                   - companiesHouse.ts  (company and portfolio links)
+Wizard UI -> /api/check (SSE, live progress)
+               ├─ parallel.ts        Parallel Search: reviews, complaints, news
+               ├─ rogueChecker.ts    Parallel Search: London Rogue Landlord Checker, tribunals, fines
+               ├─ companiesHouse.ts  Companies House API, or Parallel Search on the CH site
+               └─ area.ts            postcodes.io (council, ward) + police.uk (street crime)
+            -> synthesize: drop unsourced claims, dedupe, deterministic verdict
+            -> Parallel Responses API: 2-sentence summary from the findings only (falls back to fixed text)
+            -> Report (with satellite view of the address)
 ```
 
-Core rule: **no source means no claim.** Any finding without a valid `sourceUrl` is dropped in
-`lib/synthesize.ts`. Findings are phrased as facts ("Civil penalty issued by Camden"), never
-accusations.
+Core rules:
+- **No source means no claim.** Findings without a valid URL are dropped.
+- **Name must match.** A result is kept only if every distinctive word of the name appears in it
+  (legal suffixes like Ltd are ignored), so "Acme Lettings" never matches "Acme Anvils".
+- **The verdict is deterministic.** Red needs an enforcement record (fine, prosecution, civil
+  penalty, tribunal...). The AI only writes the summary wording, from the findings it is given.
+- Findings say what a source reports. They never call anyone a scammer.
 
 ## Getting started
 
 ```bash
 npm install
-cp .env.example .env.local
+cp .env.example .env.local     # Windows: copy .env.example .env.local
+# put your Parallel key in .env.local: PARALLEL_API_KEY=...
 npm run dev
 ```
 
-Open http://localhost:3000. With `USE_SAMPLE_DATA=true` (the default in `.env.example`) the app
-runs entirely on `data/sample.json`, clearly labelled as demo data. Keep this as the live-demo
-fallback.
+Open http://localhost:3000.
+
+- `USE_SAMPLE_DATA=false`: live data (needs `PARALLEL_API_KEY`).
+- `USE_SAMPLE_DATA=true`: runs on `data/sample.json`, clearly labelled as demo data. Use this if
+  the Wi-Fi or an API fails during the demo.
+
+Test the API directly:
+```bash
+curl -N "http://localhost:3000/api/check?q=Foxtons&address=E2%207AA&stage=viewing"
+```
 
 ## Project layout
 
-| Path | Purpose | Owner |
-|---|---|---|
-| `lib/schema.ts` | The `Report` / `Finding` contract everything is built around | everyone |
-| `lib/sources/parallel.ts` | Web research via Parallel | Research |
-| `lib/sources/rogueChecker.ts` | London Rogue Landlord Checker | Data |
-| `lib/sources/companiesHouse.ts` | Companies House lookups | Data |
-| `lib/synthesize.ts` | Merge findings, pick verdict, drop unsourced claims | Glue |
-| `lib/orchestrate.ts` | Runs sources in parallel and streams progress | Glue |
-| `app/api/check/route.ts` | SSE endpoint | Glue |
-| `app/page.tsx`, `components/` | UI | Frontend |
+| Path | Purpose |
+|---|---|
+| `lib/schema.ts` | The `Report` / `Finding` / `AreaInfo` contract |
+| `lib/parallel.ts` | Parallel client: Search API and Responses API |
+| `lib/match.ts` | Name matching, enforcement keywords, search result to finding |
+| `lib/sources/*.ts` | One file per source |
+| `lib/advice.ts` | Validation, deposit caps, warnings and next steps (GOV.UK rules) |
+| `lib/synthesize.ts` | Merge, dedupe, verdict |
+| `lib/orchestrate.ts` | Runs sources in parallel, streams progress, writes the summary |
+| `app/api/check/route.ts` | SSE endpoint |
+| `components/CheckForm.tsx` | Step-by-step wizard |
+| `components/ReportCard.tsx` | The report |
 
-## Next steps (room to grow)
+## Room to grow
 
-- Live Parallel, Rogue Checker and Companies House lookups (currently TODO stubs)
-- Map of reviewed landlords near an address
-- Alerts when a saved landlord has new records
-- Tenant-submitted reviews
-- More cities beyond London
+- Insurance and deposit-dispute history, and landlord credit checks (needs consent and a lawful basis)
+- Facebook groups and Nextdoor posts about the building
+- AI analysis of satellite and street imagery (rubbish, potholes, damp signs)
+- HMO licence register scan per council, bin collection schedule
+- Saved landlords with alerts for new records, tenant-submitted reviews
+- Coverage beyond London's enforcement list

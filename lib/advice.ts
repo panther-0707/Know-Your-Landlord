@@ -1,6 +1,6 @@
 // Turns the renter's answers into validated context, rule-based warnings and next steps.
 // All numbers come from GOV.UK (Tenant Fees Act 2019 guidance, England only; deposit protection).
-import type { Advice, Commute, RenterContext, Stage, UpfrontPayment, Verdict } from "./schema";
+import type { Advice, AreaInfo, Commute, RenterContext, Stage, UpfrontPayment, Verdict } from "./schema";
 import { COMMUTE_VALUES, STAGE_VALUES, UPFRONT_VALUES } from "./options";
 
 const FEES_SOURCE = {
@@ -91,7 +91,7 @@ const OUTER_AREAS = new Set(["BR", "CR", "DA", "EN", "HA", "IG", "KT", "RM", "SM
 
 const gbp = (n: number) => `£${Math.round(n).toLocaleString("en-GB")}`;
 
-export function buildWarnings(ctx: RenterContext): Advice[] {
+export function buildWarnings(ctx: RenterContext, area?: AreaInfo): Advice[] {
   const out: Advice[] = [];
 
   if (ctx.monthlyRent && ctx.depositAsked) {
@@ -140,7 +140,12 @@ export function buildWarnings(ctx: RenterContext): Advice[] {
     });
   }
 
-  const where = londonStatus(ctx.address);
+  // Prefer the real region from the postcode lookup; fall back to guessing from the text.
+  const where = area?.region
+    ? area.region === "London"
+      ? "london"
+      : "outside"
+    : londonStatus(ctx.address);
   if (where === "outside") {
     out.push({
       level: "warning",
@@ -167,7 +172,8 @@ const COMMUTE_STEP: Record<Commute, string> = {
   remote: "Check broadband speed and noise levels, since you will be home all day.",
 };
 
-export function buildNextSteps(ctx: RenterContext, verdict: Verdict): string[] {
+export function buildNextSteps(ctx: RenterContext, verdict: Verdict, area?: AreaInfo): string[] {
+  const council = area?.council ? `${area.council} council` : "the local council";
   const steps: string[] = [];
 
   if (verdict === "red" || verdict === "amber") {
@@ -182,11 +188,12 @@ export function buildNextSteps(ctx: RenterContext, verdict: Verdict): string[] {
     }
   } else {
     steps.push("View the property in person before you pay anything.");
-    steps.push("Ask whether the property needs a licence, and check with the local council.");
+    steps.push(`Ask whether the property needs a licence (for example as an HMO), and check with ${council}.`);
     steps.push("Get the tenancy terms in writing before you pay, and pay only into a verified account.");
   }
 
   if (ctx.commute) steps.push(COMMUTE_STEP[ctx.commute]);
+  if (area?.council) steps.push(`Look up bin collection days and parking rules on the ${area.council} council website.`);
 
   return steps;
 }
