@@ -3,6 +3,8 @@ import { parseContext } from "@/lib/advice";
 import type { ProgressEvent } from "@/lib/schema";
 
 export const dynamic = "force-dynamic";
+// A check runs several searches plus a summary (about 10 to 25s). Allow up to 60s on Vercel.
+export const maxDuration = 60;
 
 /**
  * GET /api/check?q=<name>&address=<address>&stage=<stage>[&upfront=a,b][&rent=<n>][&deposit=<n>][&commute=<c>][&commuteTo=<postcode>]
