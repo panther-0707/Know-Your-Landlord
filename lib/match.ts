@@ -68,11 +68,35 @@ function clean(text: string, max: number): string {
   return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t;
 }
 
-/** Pick the excerpt that actually mentions the name, falling back to the first one. */
+/** Page furniture that search excerpts often start with. */
+const JUNK_LINE =
+  /^(\*|#|share|search|advertise|menu|skip to|cookie|by using this website|log ?in|sign ?up|subscribe|home|followers?|previous|next|facebook|twitter|linkedin|e-edition|classifieds|jobs)\b|^[A-Z ,0-9]{6,}$/i;
+
+/** Lines that read like sentences, without menus, share buttons and date banners. */
+function contentLines(text: string): string[] {
+  return text
+    .split(/\n+/)
+    .map((l) => l.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[*_#>`]+/g, " ").replace(/\s+/g, " ").trim())
+    .filter((l) => l.length >= 25 && !JUNK_LINE.test(l));
+}
+
+/**
+ * The most useful passage: the sentence(s) that mention the name, skipping page clutter.
+ * Falls back to the first real content line, then to the raw excerpt.
+ */
 function bestExcerpt(r: SearchResult, name: string): string {
   const excerpts = (r.excerpts ?? []).filter((e) => typeof e === "string" && e.trim());
-  const hit = excerpts.find((e) => mentions(e, name));
-  return hit ?? excerpts[0] ?? "";
+  const title = normalise(r.title ?? "");
+  for (const e of excerpts) {
+    const lines = contentLines(e).filter((l) => normalise(l) !== title);
+    const idx = lines.findIndex((l) => mentions(l, name));
+    if (idx >= 0) return lines.slice(idx, idx + 2).join(" ");
+  }
+  for (const e of excerpts) {
+    const lines = contentLines(e).filter((l) => normalise(l) !== title);
+    if (lines.length) return lines.slice(0, 2).join(" ");
+  }
+  return excerpts[0] ?? "";
 }
 
 /**
