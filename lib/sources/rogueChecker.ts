@@ -1,22 +1,52 @@
-import type { SourceResult } from "@/lib/schema";
+import type { Finding, RenterContext, SourceResult } from "@/lib/schema";
+import { parallelSearch } from "@/lib/parallel";
+import { ENFORCEMENT, dedupeByUrl, resultsToFindings } from "@/lib/match";
 import { sampleFindings, sleep, useSampleData } from "./sample";
 
 /**
- * London Rogue Landlord and Agent Checker (fines, prosecutions, redress scheme expulsions).
- * Page: https://www.london.gov.uk/rogue-landlord-checker
- * Owner: Data.
- *
- * TODO: first test whether the checker can be queried by name. If not, let Parallel read
- * the results pages, or load the listing and match on normalised names.
- * Phrase claims as facts: "Civil penalty issued by Camden (2025)", never "scammer".
+ * Enforcement records: the London Rogue Landlord and Agent Checker, plus fines, prosecutions,
+ * banning orders and tribunal decisions reported elsewhere. Via Parallel Search.
+ * Owner: Data (B).
  */
-export async function checkRogueLandlordList(subject: string): Promise<SourceResult> {
+export async function checkRogueLandlordList(subject: string, _ctx: RenterContext): Promise<SourceResult> {
   if (useSampleData()) {
     await sleep(1300);
     return { findings: sampleFindings("enforcement") };
   }
 
-  // TODO: live lookup using `subject`.
-  void subject;
-  return { findings: [] };
+  const [checker, tribunals, wider] = await Promise.all([
+    parallelSearch({
+      objective: `Entries for "${subject}" on the Mayor of London's Rogue Landlord and Agent Checker (fines, prosecutions, redress scheme expulsions).`,
+      queries: [`${subject} rogue landlord checker`, `${subject} civil penalty`],
+      includeDomains: ["london.gov.uk"],
+      maxResults: 6,
+    }),
+    parallelSearch({
+      objective: `First-tier Tribunal (Property Chamber) decisions, rent repayment orders or banning orders involving "${subject}".`,
+      queries: [`${subject} tribunal decision`, `${subject} rent repayment order`],
+      includeDomains: ["gov.uk"],
+      maxResults: 6,
+    }),
+    parallelSearch({
+      objective: `Reports of "${subject}" being fined, prosecuted or subject to council enforcement as a landlord or letting agent in the UK.`,
+      queries: [`${subject} landlord fined`, `${subject} prosecuted council housing`],
+      maxResults: 6,
+    }),
+  ]);
+
+  const findings: Finding[] = [
+    ...resultsToFindings(checker, subject, "enforcement", { sourceName: "London Rogue Landlord Checker" }),
+    ...resultsToFindings(tribunals, subject, "enforcement"),
+    ...resultsToFindings(wider, subject, "enforcement"),
+  ];
+
+  // Only keep items that actually describe enforcement; other mentions of the name are dropped.
+  const real = findings
+    .filter((f) => ENFORCEMENT.test(`${f.claim} ${f.excerpt ?? ""}`))
+    .map((f) =>
+      f.sourceName === "London Rogue Landlord Checker"
+        ? { ...f, claim: "Listed on the London Rogue Landlord and Agent Checker", sentiment: "negative" as const }
+        : { ...f, sentiment: "negative" as const },
+    );
+  return { findings: dedupeByUrl(real).slice(0, 6) };
 }

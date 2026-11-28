@@ -1,21 +1,32 @@
-import type { SourceResult } from "@/lib/schema";
+import type { RenterContext, SourceResult } from "@/lib/schema";
+import { parallelSearch } from "@/lib/parallel";
+import { dedupeByUrl, resultsToFindings } from "@/lib/match";
 import { sampleFindings, sleep, useSampleData } from "./sample";
 
 /**
- * Web research with citations via Parallel.
- * Owner: Research.
- *
- * TODO: replace the body with a real Parallel call (see the Build Circuit partner pack
- * for endpoints and key). Ask for structured output shaped like Finding[]
- * (category "reputation", claim, sourceUrl, date) and keep the citation URL on every item.
+ * Reviews, tenant complaints and news about the landlord or agent, via Parallel Search.
+ * Owner: Research (A).
  */
-export async function researchWithParallel(subject: string): Promise<SourceResult> {
-  if (useSampleData() || !process.env.PARALLEL_API_KEY) {
+export async function researchWithParallel(subject: string, ctx: RenterContext): Promise<SourceResult> {
+  if (useSampleData()) {
     await sleep(900);
     return { findings: sampleFindings("reputation") };
   }
 
-  // TODO: live Parallel call using `subject`.
-  void subject;
-  return { findings: [] };
+  const place = ctx.address ? ` near ${ctx.address}` : " in the UK";
+  const [reviews, news] = await Promise.all([
+    parallelSearch({
+      objective: `Tenant reviews and complaints about the UK landlord or letting agent "${subject}"${place}. Prefer review sites, forums and tenant experiences.`,
+      queries: [`${subject} reviews tenants`, `${subject} letting agent complaints`],
+      maxResults: 8,
+    }),
+    parallelSearch({
+      objective: `News coverage or public scandals involving the UK landlord or letting agent "${subject}".`,
+      queries: [`${subject} landlord news`, `${subject} lettings UK`],
+      maxResults: 6,
+    }),
+  ]);
+
+  const findings = resultsToFindings([...reviews, ...news], subject, "reputation");
+  return { findings: dedupeByUrl(findings).slice(0, 6) };
 }
