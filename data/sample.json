@@ -1,0 +1,27 @@
+{
+  "subject": "Sample Lettings Ltd (demo data)",
+  "findings": [
+    {
+      "category": "enforcement",
+      "claim": "DEMO: Appears on the London Rogue Landlord Checker with a civil penalty.",
+      "sourceUrl": "https://www.london.gov.uk/rogue-landlord-checker",
+      "sourceName": "London Rogue Landlord Checker",
+      "date": "2025-01-01",
+      "sentiment": "negative"
+    },
+    {
+      "category": "company",
+      "claim": "DEMO: Registered company with an active status.",
+      "sourceUrl": "https://find-and-update.company-information.service.gov.uk/",
+      "sourceName": "Companies House",
+      "sentiment": "neutral"
+    },
+    {
+      "category": "reputation",
+      "claim": "DEMO: Tenant reviews mention slow repairs.",
+      "sourceUrl": "https://www.gov.uk/private-renting",
+      "sourceName": "Sample source",
+      "sentiment": "negative"
+    }
+  ]
+}
