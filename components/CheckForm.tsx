@@ -1,20 +1,28 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Commute, Stage, UpfrontPayment } from "@/lib/schema";
 import { COMMUTE_OPTIONS, STAGE_OPTIONS, UPFRONT_OPTIONS } from "@/lib/options";
 
-type Errors = Partial<Record<"q" | "address" | "stage" | "rent" | "deposit", string>>;
+type FieldKey = "q" | "address" | "stage" | "rent" | "deposit";
+type Errors = Partial<Record<FieldKey, string>>;
+
+type StepId = "q" | "address" | "stage" | "upfront" | "money" | "commute";
+
+const STEPS: { id: StepId; title: string; required: boolean }[] = [
+  { id: "q", title: "Who are you renting from?", required: true },
+  { id: "address", title: "Where is the property?", required: true },
+  { id: "stage", title: "Where are you in the process?", required: true },
+  { id: "upfront", title: "What have you been asked to pay?", required: false },
+  { id: "money", title: "What are the rent and deposit?", required: false },
+  { id: "commute", title: "How do you get around day to day?", required: false },
+];
 
 function moneyError(raw: string): string | undefined {
   if (raw.trim() === "") return undefined;
   const n = Number(raw);
   if (!Number.isFinite(n) || n <= 0 || n > 100000) return "Enter an amount between £1 and £100,000.";
   return undefined;
-}
-
-function Tag({ required }: { required: boolean }) {
-  return <span className={required ? "tag required" : "tag optional"}>{required ? "Required" : "Optional"}</span>;
 }
 
 function FieldError({ id, message }: { id: string; message?: string }) {
@@ -33,6 +41,7 @@ export function CheckForm({
   loading: boolean;
   onSubmit: (params: URLSearchParams) => void;
 }) {
+  const [step, setStep] = useState(0);
   const [name, setName] = useState("");
   const [address, setAddress] = useState("");
   const [stage, setStage] = useState<Stage | "">("");
@@ -42,8 +51,22 @@ export function CheckForm({
   const [commute, setCommute] = useState<Commute | "">("");
   const [errors, setErrors] = useState<Errors>({});
   const formRef = useRef<HTMLFormElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const firstRender = useRef(true);
 
-  function clearError(key: keyof Errors) {
+  const current = STEPS[step];
+  const isLast = step === STEPS.length - 1;
+
+  // Move focus to the new question when the step changes (not on first load).
+  useEffect(() => {
+    if (firstRender.current) {
+      firstRender.current = false;
+      return;
+    }
+    headingRef.current?.focus();
+  }, [step]);
+
+  function clearError(key: FieldKey) {
     setErrors((prev) => (prev[key] ? { ...prev, [key]: undefined } : prev));
   }
 
@@ -55,24 +78,34 @@ export function CheckForm({
     });
   }
 
-  function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    const next: Errors = {};
-    if (name.trim().length < 2) next.q = "Enter the landlord or agent name.";
-    if (address.trim().length < 3) next.address = "Enter the property address or at least its postcode.";
-    if (!stage) next.stage = "Choose where you are in the process.";
-    const rentErr = moneyError(rent);
-    if (rentErr) next.rent = rentErr;
-    const depositErr = moneyError(deposit);
-    if (depositErr) next.deposit = depositErr;
-
-    setErrors(next);
-    const firstInvalid = (["q", "address", "stage", "rent", "deposit"] as const).find((k) => next[k]);
-    if (firstInvalid) {
-      formRef.current?.querySelector<HTMLElement>(`[data-field="${firstInvalid}"]`)?.focus();
-      return;
+  function validate(id: StepId): Errors {
+    const e: Errors = {};
+    if (id === "q" && name.trim().length < 2) e.q = "Enter the landlord or agent name.";
+    if (id === "address" && address.trim().length < 3)
+      e.address = "Enter the property address or at least its postcode.";
+    if (id === "stage" && !stage) e.stage = "Choose where you are in the process.";
+    if (id === "money") {
+      const r = moneyError(rent);
+      if (r) e.rent = r;
+      const d = moneyError(deposit);
+      if (d) e.deposit = d;
     }
+    return e;
+  }
 
+  function focusFirstError(e: Errors) {
+    const key = (["q", "address", "stage", "rent", "deposit"] as const).find((k) => e[k]);
+    if (key) formRef.current?.querySelector<HTMLElement>(`[data-field="${key}"]`)?.focus();
+  }
+
+  function isEmpty(id: StepId): boolean {
+    if (id === "upfront") return upfront.length === 0;
+    if (id === "money") return rent.trim() === "" && deposit.trim() === "";
+    if (id === "commute") return commute === "";
+    return false;
+  }
+
+  function submitAll() {
     const params = new URLSearchParams({ q: name.trim(), address: address.trim(), stage });
     if (upfront.length > 0) params.set("upfront", upfront.join(","));
     if (rent.trim()) params.set("rent", rent.trim());
@@ -81,188 +114,257 @@ export function CheckForm({
     onSubmit(params);
   }
 
+  function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (loading) return;
+
+    const stepErrors = validate(current.id);
+    setErrors(stepErrors);
+    if (Object.keys(stepErrors).length > 0) {
+      focusFirstError(stepErrors);
+      return;
+    }
+
+    if (!isLast) {
+      setStep(step + 1);
+      return;
+    }
+
+    // Final step: re-check every step in case an earlier answer was cleared.
+    for (let i = 0; i < STEPS.length; i++) {
+      const stepErr = validate(STEPS[i].id);
+      if (Object.keys(stepErr).length > 0) {
+        setErrors(stepErr);
+        setStep(i);
+        return;
+      }
+    }
+    submitAll();
+  }
+
+  function goBack() {
+    setErrors({});
+    setStep(Math.max(0, step - 1));
+  }
+
+  const nextLabel = isLast
+    ? loading
+      ? "Checking..."
+      : "Check this landlord"
+    : !current.required && isEmpty(current.id)
+      ? "Skip"
+      : "Next";
+
   return (
-    <form ref={formRef} className="form" onSubmit={handleSubmit} noValidate>
-      <section className="group">
-        <h2>Who are you renting from?</h2>
-        <div className="field">
-          <label htmlFor="q">
-            Landlord or letting agent name <Tag required />
-          </label>
-          <input
-            id="q"
-            data-field="q"
-            type="text"
-            value={name}
-            onChange={(e) => {
-              setName(e.target.value);
-              clearError("q");
-            }}
-            placeholder="e.g. Smith & Co Lettings Ltd"
-            autoComplete="off"
-            aria-invalid={!!errors.q}
-            aria-describedby={errors.q ? "q-error" : "q-hint"}
-          />
-          <p className="hint" id="q-hint">
-            As it appears on the listing, advert or contract.
-          </p>
-          <FieldError id="q-error" message={errors.q} />
+    <form ref={formRef} className="form wizard" onSubmit={handleSubmit} noValidate>
+      <div className="wizard-top">
+        <div className="wizard-meta">
+          <span>
+            Step {step + 1} of {STEPS.length}
+          </span>
+          <span className={current.required ? "tag required" : "tag optional"}>
+            {current.required ? "Required" : "Optional"}
+          </span>
         </div>
-      </section>
-
-      <section className="group">
-        <h2>About the property</h2>
-
-        <div className="field">
-          <label htmlFor="address">
-            <span className="num">1</span> Property address or postcode <Tag required />
-          </label>
-          <input
-            id="address"
-            data-field="address"
-            type="text"
-            value={address}
-            onChange={(e) => {
-              setAddress(e.target.value);
-              clearError("address");
-            }}
-            placeholder="e.g. 12 Example Road, London E2 7AA"
-            autoComplete="street-address"
-            aria-invalid={!!errors.address}
-            aria-describedby={errors.address ? "address-error" : "address-hint"}
-          />
-          <p className="hint" id="address-hint">
-            Tells us whether our London enforcement records apply.
-          </p>
-          <FieldError id="address-error" message={errors.address} />
+        <div
+          className="progress-bar"
+          role="progressbar"
+          aria-valuemin={1}
+          aria-valuemax={STEPS.length}
+          aria-valuenow={step + 1}
+          aria-label="Form progress"
+        >
+          <div className="progress-fill" style={{ width: `${((step + 1) / STEPS.length) * 100}%` }} />
         </div>
+      </div>
 
-        <fieldset className="field" aria-describedby={errors.stage ? "stage-error" : undefined}>
-          <legend>
-            <span className="num">2</span> Where are you in the process? <Tag required />
-          </legend>
-          <div className="chips" role="radiogroup">
-            {STAGE_OPTIONS.map((o, i) => (
-              <label className="chip" key={o.value}>
-                <input
-                  type="radio"
-                  name="stage"
-                  value={o.value}
-                  data-field={i === 0 ? "stage" : undefined}
-                  checked={stage === o.value}
-                  onChange={() => {
-                    setStage(o.value);
-                    clearError("stage");
-                  }}
-                />
-                <span>{o.label}</span>
-              </label>
-            ))}
-          </div>
-          <p className="hint">Changes the advice: before you pay, or after.</p>
-          <FieldError id="stage-error" message={errors.stage} />
-        </fieldset>
-      </section>
-
-      <section className="group">
-        <h2>
-          Optional <span className="sub">These sharpen the advice, but you can skip them.</span>
+      <div className="step" aria-live="polite">
+        <h2 ref={headingRef} tabIndex={-1} className="step-title">
+          {current.title}
         </h2>
 
-        <fieldset className="field">
-          <legend>
-            <span className="num">3</span> What have you been asked to pay? <Tag required={false} />
-          </legend>
-          <div className="chips">
-            {UPFRONT_OPTIONS.map((o) => (
-              <label className="chip" key={o.value}>
-                <input
-                  type="checkbox"
-                  checked={upfront.includes(o.value)}
-                  onChange={() => toggleUpfront(o.value)}
-                />
-                <span>{o.label}</span>
-              </label>
-            ))}
+        {current.id === "q" && (
+          <div className="field">
+            <label htmlFor="q" className="sr-only">
+              Landlord or letting agent name
+            </label>
+            <input
+              id="q"
+              data-field="q"
+              type="text"
+              value={name}
+              onChange={(e) => {
+                setName(e.target.value);
+                clearError("q");
+              }}
+              placeholder="e.g. Smith & Co Lettings Ltd"
+              autoComplete="off"
+              autoFocus
+              aria-invalid={!!errors.q}
+              aria-describedby={errors.q ? "q-error" : "q-hint"}
+            />
+            <p className="hint" id="q-hint">
+              The landlord or letting agent, as it appears on the listing, advert or contract.
+            </p>
+            <FieldError id="q-error" message={errors.q} />
           </div>
-          <p className="hint">Select all that apply. Some payments are capped or banned in England.</p>
-        </fieldset>
+        )}
 
-        <fieldset className="field">
-          <legend>
-            <span className="num">4</span> Rent and deposit <Tag required={false} />
-          </legend>
-          <div className="pair">
-            <div>
-              <label htmlFor="rent" className="sublabel">
-                Rent per month (£)
-              </label>
-              <input
-                id="rent"
-                data-field="rent"
-                type="number"
-                inputMode="decimal"
-                min="1"
-                value={rent}
-                onChange={(e) => {
-                  setRent(e.target.value);
-                  clearError("rent");
-                }}
-                aria-invalid={!!errors.rent}
-                aria-describedby={errors.rent ? "rent-error" : undefined}
-              />
-              <FieldError id="rent-error" message={errors.rent} />
+        {current.id === "address" && (
+          <div className="field">
+            <label htmlFor="address" className="sr-only">
+              Property address or postcode
+            </label>
+            <input
+              id="address"
+              data-field="address"
+              type="text"
+              value={address}
+              onChange={(e) => {
+                setAddress(e.target.value);
+                clearError("address");
+              }}
+              placeholder="e.g. 12 Example Road, London E2 7AA"
+              autoComplete="street-address"
+              aria-invalid={!!errors.address}
+              aria-describedby={errors.address ? "address-error" : "address-hint"}
+            />
+            <p className="hint" id="address-hint">
+              An address or just a postcode. It tells us whether our London enforcement records apply.
+            </p>
+            <FieldError id="address-error" message={errors.address} />
+          </div>
+        )}
+
+        {current.id === "stage" && (
+          <fieldset className="field" aria-describedby={errors.stage ? "stage-error" : "stage-hint"}>
+            <legend className="sr-only">Where are you in the process?</legend>
+            <div className="chips" role="radiogroup">
+              {STAGE_OPTIONS.map((o, i) => (
+                <label className="chip" key={o.value}>
+                  <input
+                    type="radio"
+                    name="stage"
+                    value={o.value}
+                    data-field={i === 0 ? "stage" : undefined}
+                    checked={stage === o.value}
+                    onChange={() => {
+                      setStage(o.value);
+                      clearError("stage");
+                    }}
+                  />
+                  <span>{o.label}</span>
+                </label>
+              ))}
             </div>
-            <div>
-              <label htmlFor="deposit" className="sublabel">
-                Deposit asked for (£)
-              </label>
-              <input
-                id="deposit"
-                data-field="deposit"
-                type="number"
-                inputMode="decimal"
-                min="1"
-                value={deposit}
-                onChange={(e) => {
-                  setDeposit(e.target.value);
-                  clearError("deposit");
-                }}
-                aria-invalid={!!errors.deposit}
-                aria-describedby={errors.deposit ? "deposit-error" : undefined}
-              />
-              <FieldError id="deposit-error" message={errors.deposit} />
+            <p className="hint" id="stage-hint">
+              This changes the advice: what to do before you pay, or after.
+            </p>
+            <FieldError id="stage-error" message={errors.stage} />
+          </fieldset>
+        )}
+
+        {current.id === "upfront" && (
+          <fieldset className="field">
+            <legend className="sr-only">What have you been asked to pay?</legend>
+            <div className="chips">
+              {UPFRONT_OPTIONS.map((o) => (
+                <label className="chip" key={o.value}>
+                  <input
+                    type="checkbox"
+                    checked={upfront.includes(o.value)}
+                    onChange={() => toggleUpfront(o.value)}
+                  />
+                  <span>{o.label}</span>
+                </label>
+              ))}
             </div>
-          </div>
-          <p className="hint">Enter both and we will check the deposit against the legal cap.</p>
-        </fieldset>
+            <p className="hint">Select all that apply. Some payments are capped or banned in England.</p>
+          </fieldset>
+        )}
 
-        <fieldset className="field">
-          <legend>
-            <span className="num">5</span> How do you get around day to day? <Tag required={false} />
-          </legend>
-          <div className="chips" role="radiogroup">
-            {COMMUTE_OPTIONS.map((o) => (
-              <label className="chip" key={o.value}>
+        {current.id === "money" && (
+          <fieldset className="field">
+            <legend className="sr-only">Rent and deposit</legend>
+            <div className="pair">
+              <div>
+                <label htmlFor="rent" className="sublabel">
+                  Rent per month (£)
+                </label>
                 <input
-                  type="radio"
-                  name="commute"
-                  value={o.value}
-                  checked={commute === o.value}
-                  onChange={() => setCommute(o.value)}
-                  onClick={() => commute === o.value && setCommute("")}
+                  id="rent"
+                  data-field="rent"
+                  type="number"
+                  inputMode="decimal"
+                  min="1"
+                  value={rent}
+                  onChange={(e) => {
+                    setRent(e.target.value);
+                    clearError("rent");
+                  }}
+                  aria-invalid={!!errors.rent}
+                  aria-describedby={errors.rent ? "rent-error" : undefined}
                 />
-                <span>{o.label}</span>
-              </label>
-            ))}
-          </div>
-          <p className="hint">Adds practical checks for how you live, such as transport links or parking.</p>
-        </fieldset>
-      </section>
+                <FieldError id="rent-error" message={errors.rent} />
+              </div>
+              <div>
+                <label htmlFor="deposit" className="sublabel">
+                  Deposit asked for (£)
+                </label>
+                <input
+                  id="deposit"
+                  data-field="deposit"
+                  type="number"
+                  inputMode="decimal"
+                  min="1"
+                  value={deposit}
+                  onChange={(e) => {
+                    setDeposit(e.target.value);
+                    clearError("deposit");
+                  }}
+                  aria-invalid={!!errors.deposit}
+                  aria-describedby={errors.deposit ? "deposit-error" : undefined}
+                />
+                <FieldError id="deposit-error" message={errors.deposit} />
+              </div>
+            </div>
+            <p className="hint">Enter both and we will check the deposit against the legal cap.</p>
+          </fieldset>
+        )}
 
-      <button type="submit" className="primary" disabled={loading}>
-        {loading ? "Checking..." : "Check this landlord"}
-      </button>
+        {current.id === "commute" && (
+          <fieldset className="field">
+            <legend className="sr-only">How do you get around day to day?</legend>
+            <div className="chips" role="radiogroup">
+              {COMMUTE_OPTIONS.map((o) => (
+                <label className="chip" key={o.value}>
+                  <input
+                    type="radio"
+                    name="commute"
+                    value={o.value}
+                    checked={commute === o.value}
+                    onChange={() => setCommute(o.value)}
+                    onClick={() => commute === o.value && setCommute("")}
+                  />
+                  <span>{o.label}</span>
+                </label>
+              ))}
+            </div>
+            <p className="hint">Adds practical checks for how you live, such as transport links or parking.</p>
+          </fieldset>
+        )}
+      </div>
+
+      <div className="wizard-actions">
+        {step > 0 && (
+          <button type="button" className="secondary" onClick={goBack} disabled={loading}>
+            Back
+          </button>
+        )}
+        <button type="submit" className="primary" disabled={loading}>
+          {nextLabel}
+        </button>
+      </div>
     </form>
   );
 }
