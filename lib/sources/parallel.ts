@@ -1,5 +1,5 @@
 import type { RenterContext, SourceResult } from "@/lib/schema";
-import { parallelSearch } from "@/lib/parallel";
+import { parallelSearch, searchSettled } from "@/lib/parallel";
 import { dedupeByUrl, resultsToFindings } from "@/lib/match";
 import { sampleFindings, sleep, useSampleData } from "./sample";
 
@@ -14,7 +14,7 @@ export async function researchWithParallel(subject: string, ctx: RenterContext):
   }
 
   const place = ctx.address ? ` near ${ctx.address}` : " in the UK";
-  const [reviews, news] = await Promise.all([
+  const [reviews, news] = await searchSettled([
     parallelSearch({
       objective: `Tenant reviews and complaints about the UK landlord or letting agent "${subject}"${place}. Prefer review sites, forums and tenant experiences.`,
       queries: [`${subject} reviews tenants`, `${subject} letting agent complaints`],
