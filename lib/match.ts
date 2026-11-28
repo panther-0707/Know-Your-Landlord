@@ -87,11 +87,15 @@ export function resultsToFindings(
 ): Finding[] {
   const requireMention = opts.requireMention ?? true;
   const out: Finding[] = [];
+  let dropped = 0;
   for (const r of results) {
     const title = clean(r.title ?? "", 140);
     const excerpt = bestExcerpt(r, name);
     const text = `${title} ${excerpt}`;
-    if (requireMention && !mentions(text, name)) continue;
+    if (requireMention && !mentions(text, name)) {
+      dropped++;
+      continue;
+    }
     out.push({
       category,
       claim: title || clean(excerpt, 140) || domainOf(r.url),
@@ -102,6 +106,9 @@ export function resultsToFindings(
       sentiment: opts.forceSentiment ?? sentimentOf(text),
       match: matchOf(text, name),
     });
+  }
+  if (results.length > 0) {
+    console.info(`[match] ${category}: ${results.length} results, ${out.length} kept, ${dropped} dropped (name "${name}" not found in them)`);
   }
   return out;
 }
