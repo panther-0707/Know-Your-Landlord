@@ -190,6 +190,24 @@ input[aria-invalid="true"] { border-color: var(--red); }
 .crime-list { margin: 6px 0; padding-left: 18px; font-size: 14px; }
 .area-facts .source { display: block; font-size: 13px; }
 
+.checked .reason { color: var(--muted); font-size: 14px; }
+.checked li.not_checked .mark { background: #eeede6; color: var(--muted); }
+.checked li.no_data .mark { background: #eeede6; color: var(--muted); }
+.possible { margin-top: 16px; padding: 10px 12px; border: 1px dashed var(--border); border-radius: 8px; }
+.possible summary { cursor: pointer; font-size: 14px; color: var(--muted); }
+.possible .findings { margin-top: 10px; }
+
+/* ---------- Sources page ---------- */
+.sources-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.sources-table th, .sources-table td { padding: 10px 8px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+.sources-table th { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.sources-table .notes { color: var(--muted); font-size: 13px; }
+.pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; background: #eeede6; color: var(--muted); }
+.pill.on { background: var(--accent-soft); color: var(--accent); }
+.pill.high { background: #fbe9e7; color: var(--red); }
+.pill.medium { background: #fbf0dc; color: var(--amber); }
+.back { display: inline-block; margin-bottom: 16px; }
+
 /* ---------- Wizard ---------- */
 .sr-only {
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;

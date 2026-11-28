@@ -35,7 +35,8 @@ async function viaApi(subject: string, key: string): Promise<Finding[]> {
   const items = (res.items ?? []).filter((i) => mentions(i.title, subject));
   // Prefer an exact name match; otherwise show at most two close matches.
   const exact = items.filter((i) => normalise(i.title) === wanted);
-  return (exact.length ? exact : items.slice(0, 2)).map((i) => {
+  const isExact = exact.length > 0;
+  return (isExact ? exact : items.slice(0, 2)).map((i) => {
     const status = i.company_status ?? "unknown";
     const since = i.date_of_creation ? `, incorporated ${i.date_of_creation.slice(0, 4)}` : "";
     return {
@@ -46,6 +47,9 @@ async function viaApi(subject: string, key: string): Promise<Finding[]> {
       sourceName: "Companies House",
       date: i.date_of_cessation ?? i.date_of_creation,
       sentiment: BAD_STATUS.test(status) ? ("negative" as const) : ("neutral" as const),
+      match: isExact
+        ? { method: "register_id" as const, confidence: 0.95 }
+        : { method: "all_words" as const, confidence: 0.6 },
     };
   });
 }

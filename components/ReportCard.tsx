@@ -1,5 +1,6 @@
 /* eslint-disable @next/next/no-img-element */
-import type { AreaInfo, Finding, FindingCategory, Report } from "@/lib/schema";
+import type { AreaInfo, CheckStatus, CheckedSource, Finding, FindingCategory, Report } from "@/lib/schema";
+import { MATCH_THRESHOLD } from "@/lib/schema";
 
 const VERDICT_LABEL = {
   green: "No concerns found",
@@ -134,7 +135,19 @@ function AreaSection({ area }: { area: AreaInfo }) {
   );
 }
 
+const STATUS_MARK: Record<CheckStatus, string> = { ok: "✓", no_data: "–", not_checked: "?", error: "!" };
+
+function statusText(c: CheckedSource): string {
+  if (c.status === "error") return "could not check";
+  if (c.status === "not_checked") return "not checked";
+  if (c.source === "area") return "found";
+  if (c.status === "no_data") return "nothing found";
+  return `${c.count} finding${c.count === 1 ? "" : "s"}`;
+}
+
 export function ReportCard({ report }: { report: Report }) {
+  const confident = report.findings.filter((f) => (f.match?.confidence ?? 1) >= MATCH_THRESHOLD);
+  const possible = report.findings.filter((f) => (f.match?.confidence ?? 1) < MATCH_THRESHOLD);
   return (
     <article className="report">
       <header className={`verdict-banner ${report.verdict}`}>
@@ -179,18 +192,13 @@ export function ReportCard({ report }: { report: Report }) {
           {report.checked.map((c) => (
             <li key={c.source} className={c.status}>
               <span className="mark" aria-hidden="true">
-                {c.status === "error" ? "!" : c.count > 0 ? "✓" : "–"}
+                {STATUS_MARK[c.status]}
               </span>
-              <span>{c.label.replace(/^(\w)/, (m) => m.toUpperCase())}</span>
-              <span className="count">
-                {c.status === "error"
-                  ? "could not check"
-                  : c.source === "area"
-                    ? c.count > 0
-                      ? "found"
-                      : "no postcode in address"
-                    : `${c.count} finding${c.count === 1 ? "" : "s"}`}
+              <span>
+                {c.label}
+                {c.reason && c.status !== "ok" && <span className="reason"> · {c.reason}</span>}
               </span>
+              <span className="count">{statusText(c)}</span>
             </li>
           ))}
         </ul>
@@ -198,12 +206,35 @@ export function ReportCard({ report }: { report: Report }) {
 
       <section className="section">
         <h3>Findings</h3>
-        {report.findings.length === 0 ? (
-          <p className="empty">No public records were found for this name in the sources we checked.</p>
+        {confident.length === 0 ? (
+          <p className="empty">
+            {report.checked.some((c) => c.status === "not_checked" || c.status === "error")
+              ? "No confident matches in the sources we could check. Some sources were not checked (see above)."
+              : "No public records were found for this name in the sources we checked."}
+          </p>
         ) : (
           CATEGORY_ORDER.map((cat) => (
-            <FindingsGroup key={cat} category={cat} items={report.findings.filter((f) => f.category === cat)} />
+            <FindingsGroup key={cat} category={cat} items={confident.filter((f) => f.category === cat)} />
           ))
+        )}
+        {possible.length > 0 && (
+          <details className="possible">
+            <summary>
+              {possible.length} possible match{possible.length === 1 ? "" : "es"} (may be a different business, not
+              used in the rating)
+            </summary>
+            <ul className="findings">
+              {possible.map((f, i) => (
+                <li key={i}>
+                  <p className="claim">{f.claim}</p>
+                  {f.excerpt && f.excerpt !== f.claim && <blockquote className="excerpt">{f.excerpt}</blockquote>}
+                  <p className="source">
+                    Source: <SourceLink url={f.sourceUrl} name={f.sourceName} />
+                  </p>
+                </li>
+              ))}
+            </ul>
+          </details>
         )}
       </section>
 
@@ -218,7 +249,7 @@ export function ReportCard({ report }: { report: Report }) {
 
       <p className="disclaimer">
         This report summarises public sources and is not legal advice. Absence of records does not prove a
-        landlord is safe. Rules quoted here apply to England unless stated.
+        landlord is safe. Rules quoted here apply to England unless stated. <a href="/sources">See all sources</a>.
       </p>
     </article>
   );

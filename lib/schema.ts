@@ -18,7 +18,11 @@ export type Finding = {
   date?: string;
   /** "negative" findings push the verdict toward amber/red. */
   sentiment?: "negative" | "neutral" | "positive";
+  /** How sure we are this is about the same landlord. Below 0.8 is a "possible match" and never affects the verdict. */
+  match?: { method: "exact_phrase" | "all_words" | "register_id"; confidence: number };
 };
+
+export const MATCH_THRESHOLD = 0.8;
 
 // ---------- What the renter tells us (the intake questions) ----------
 
@@ -79,11 +83,18 @@ export type AreaInfo = {
   isSample?: boolean;
 };
 
+/**
+ * Typed outcome of one source. "no_data" (we looked, nothing there) and "not_checked"
+ * (we could not or chose not to look) are different statements and stay different in the report.
+ */
+export type CheckStatus = "ok" | "no_data" | "not_checked" | "error";
+
 export type CheckedSource = {
   source: SourceName;
   label: string;
   count: number;
-  status: "done" | "error";
+  status: CheckStatus;
+  reason?: string;
 };
 
 export type Report = {
@@ -113,10 +124,40 @@ export type ProgressEvent =
   | { type: "report"; report: Report }
   | { type: "error"; message: string };
 
-/** What each source module returns. */
+/** What each source module returns. Throwing means "error". */
 export type SourceResult = {
   findings: Finding[];
 };
+
+/** A source can decline to run, e.g. a London-only register for a Leeds address. */
+export class NotChecked extends Error {}
+
+// ---------- Source registry (sources/<city>.json) ----------
+
+export type SourceAccess = "api" | "bulk" | "search_form" | "documents" | "foi" | "web_research" | "paid";
+
+export type RegistryEntry = {
+  id: string;
+  name: string;
+  category: FindingCategory | "area";
+  url: string;
+  access: SourceAccess;
+  granularity: "address" | "postcode" | "data_zone" | "entity";
+  join_keys: string[];
+  refresh: string;
+  terms_risk: "low" | "medium" | "high";
+  status: "researched" | "known_unverified" | "user_supplied";
+  enabled: boolean;
+  /** Which code runs it. null = documented but not built yet. */
+  connector: SourceName | null;
+  /** Runs only for addresses in this region (from the postcode lookup or address text). */
+  coverage?: "London" | "England" | "England and Wales" | "UK";
+  /** Web research about a named person: off by default for private individuals. */
+  individual_research?: boolean;
+  notes?: string;
+};
+
+export type Registry = { city: string; version: number; sources: RegistryEntry[] };
 
 /** Every landlord source has this signature. */
 export type Source = (subject: string, ctx: RenterContext) => Promise<SourceResult>;

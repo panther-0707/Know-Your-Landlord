@@ -1,6 +1,7 @@
 import type { Finding, RenterContext, SourceResult } from "@/lib/schema";
 import { parallelSearch } from "@/lib/parallel";
 import { ENFORCEMENT, dedupeByUrl, resultsToFindings } from "@/lib/match";
+import { individualResearchAllowed, looksLikeIndividual } from "@/lib/registry";
 import { sampleFindings, sleep, useSampleData } from "./sample";
 
 /**
@@ -9,6 +10,8 @@ import { sampleFindings, sleep, useSampleData } from "./sample";
  * Owner: Data (B).
  */
 export async function checkRogueLandlordList(subject: string, _ctx: RenterContext): Promise<SourceResult> {
+  // Public registers are always searched. The wider web search is skipped for private individuals.
+  const webResearch = !looksLikeIndividual(subject) || individualResearchAllowed();
   if (useSampleData()) {
     await sleep(1300);
     return { findings: sampleFindings("enforcement") };
@@ -27,7 +30,7 @@ export async function checkRogueLandlordList(subject: string, _ctx: RenterContex
       includeDomains: ["gov.uk"],
       maxResults: 6,
     }),
-    parallelSearch({
+    !webResearch ? Promise.resolve([]) : parallelSearch({
       objective: `Reports of "${subject}" being fined, prosecuted or subject to council enforcement as a landlord or letting agent in the UK.`,
       queries: [`${subject} landlord fined`, `${subject} prosecuted council housing`],
       maxResults: 6,

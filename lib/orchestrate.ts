@@ -1,13 +1,17 @@
 import type {
   AreaInfo,
+  CheckStatus,
   CheckedSource,
+  RegistryEntry,
   Finding,
   ProgressEvent,
   RenterContext,
   Source,
   SourceName,
 } from "./schema";
-import { cleanFindings, pickVerdict, synthesize } from "./synthesize";
+import { NotChecked } from "./schema";
+import { cleanFindings, confidentFindings, pickVerdict, synthesize } from "./synthesize";
+import { enabledSources, skipReason } from "./registry";
 import { hasParallelKey, parallelAnswer } from "./parallel";
 import { researchWithParallel } from "./sources/parallel";
 import { checkRogueLandlordList } from "./sources/rogueChecker";
@@ -17,54 +21,70 @@ import { useSampleData } from "./sources/sample";
 
 type Emit = (event: ProgressEvent) => void;
 
-const SOURCES: { name: SourceName; label: string; run: Source }[] = [
-  { name: "parallel", label: "Searching reviews and news", run: researchWithParallel },
-  { name: "rogueChecker", label: "Checking enforcement records", run: checkRogueLandlordList },
-  { name: "companiesHouse", label: "Looking up company records", run: lookupCompany },
-];
+/** Connector code by id. The registry (sources/<city>.json) decides which ones run. */
+const CONNECTORS: Partial<Record<SourceName, Source>> = {
+  parallel: researchWithParallel,
+  rogueChecker: checkRogueLandlordList,
+  companiesHouse: lookupCompany,
+};
+
+const LABELS: Partial<Record<SourceName, string>> = {
+  parallel: "Searching reviews and news",
+  rogueChecker: "Checking enforcement records",
+  companiesHouse: "Looking up company records",
+  area: "Looking up the area",
+};
 
 type SourceOutcome = { findings: Finding[]; checked: CheckedSource };
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 async function runSource(
-  source: (typeof SOURCES)[number],
+  entry: RegistryEntry,
+  run: Source,
   subject: string,
   ctx: RenterContext,
   emit: Emit,
 ): Promise<SourceOutcome> {
-  emit({ type: "progress", source: source.name, status: "started", message: `${source.label}...` });
+  const name = entry.connector as SourceName;
+  const label = LABELS[name] ?? entry.name;
+  const done = (status: CheckStatus, count: number, message: string, reason?: string): SourceOutcome["checked"] => {
+    emit({ type: "progress", source: name, status: status === "error" ? "error" : "done", message });
+    return { source: name, label, count, status, reason };
+  };
+
+  const skip = skipReason(entry, subject, ctx);
+  if (skip) return { findings: [], checked: done("not_checked", 0, `${label}: skipped (${skip.toLowerCase()})`, skip) };
+
+  emit({ type: "progress", source: name, status: "started", message: `${label}...` });
   try {
-    const { findings } = await source.run(subject, ctx);
-    emit({
-      type: "progress",
-      source: source.name,
-      status: "done",
-      message: `${source.label}: ${plural(findings.length, "finding")}`,
-    });
-    return { findings, checked: { source: source.name, label: source.label, count: findings.length, status: "done" } };
+    const { findings } = await run(subject, ctx);
+    const status: CheckStatus = findings.length > 0 ? "ok" : "no_data";
+    return { findings, checked: done(status, findings.length, `${label}: ${plural(findings.length, "finding")}`) };
   } catch (err) {
+    if (err instanceof NotChecked) return { findings: [], checked: done("not_checked", 0, `${label}: skipped`, err.message) };
     const reason = err instanceof Error ? err.message : "unknown error";
-    console.warn(`[${source.name}] failed:`, reason);
-    emit({ type: "progress", source: source.name, status: "error", message: `${source.label}: could not check` });
-    return { findings: [], checked: { source: source.name, label: source.label, count: 0, status: "error" } };
+    console.warn(`[${name}] failed:`, reason);
+    return { findings: [], checked: done("error", 0, `${label}: could not check`, "The source did not respond") };
   }
 }
 
 async function runArea(ctx: RenterContext, emit: Emit): Promise<{ area?: AreaInfo; checked: CheckedSource }> {
-  const label = "Looking up the area";
+  const label = LABELS.area as string;
   emit({ type: "progress", source: "area", status: "started", message: `${label}...` });
   try {
     const area = await lookupArea(ctx);
-    const msg = area
-      ? `${label}: ${[area.ward, area.council].filter(Boolean).join(", ") || area.postcode}`
-      : `${label}: no postcode found in the address`;
-    emit({ type: "progress", source: "area", status: "done", message: msg });
-    return { area, checked: { source: "area", label, count: area ? 1 : 0, status: "done" } };
+    if (!area) {
+      emit({ type: "progress", source: "area", status: "done", message: `${label}: no postcode found in the address` });
+      return { checked: { source: "area", label, count: 0, status: "not_checked", reason: "No postcode in the address" } };
+    }
+    const where = [area.ward, area.council].filter(Boolean).join(", ") || area.postcode;
+    emit({ type: "progress", source: "area", status: "done", message: `${label}: ${where}` });
+    return { area, checked: { source: "area", label, count: 1, status: "ok" } };
   } catch (err) {
     console.warn("[area] failed:", err instanceof Error ? err.message : err);
     emit({ type: "progress", source: "area", status: "error", message: `${label}: could not check` });
-    return { checked: { source: "area", label, count: 0, status: "error" } };
+    return { checked: { source: "area", label, count: 0, status: "error", reason: "The source did not respond" } };
   }
 }
 
@@ -89,22 +109,26 @@ async function writeSummary(subject: string, findings: Finding[]): Promise<strin
   return text && text.length < 600 ? text.replace(/\s+/g, " ").trim() : "";
 }
 
-/** Runs everything in parallel, streams progress, then emits the merged report. */
+/** Runs every enabled registry source in parallel, streams progress, then emits the report. */
 export async function runCheck(subject: string, ctx: RenterContext, emit: Emit): Promise<void> {
+  const entries = enabledSources();
+  const landlordSources = entries.filter((e) => e.connector && CONNECTORS[e.connector]);
+  const wantArea = entries.some((e) => e.connector === "area");
+
   const [outcomes, areaOutcome] = await Promise.all([
-    Promise.all(SOURCES.map((s) => runSource(s, subject, ctx, emit))),
-    runArea(ctx, emit),
+    Promise.all(landlordSources.map((e) => runSource(e, CONNECTORS[e.connector as SourceName]!, subject, ctx, emit))),
+    wantArea ? runArea(ctx, emit) : Promise.resolve(undefined),
   ]);
 
   const findings = outcomes.flatMap((o) => o.findings);
-  const checked = [...outcomes.map((o) => o.checked), areaOutcome.checked];
+  const checked = [...outcomes.map((o) => o.checked), ...(areaOutcome ? [areaOutcome.checked] : [])];
   const sample = useSampleData();
 
   let aiSummary = "";
-  const usable = cleanFindings(findings);
-  if (!sample && hasParallelKey() && usable.length > 0) {
+  const confident = confidentFindings(cleanFindings(findings));
+  if (!sample && hasParallelKey() && confident.length > 0) {
     emit({ type: "progress", source: "summary", status: "started", message: "Writing a plain-English summary..." });
-    aiSummary = await writeSummary(subject, usable);
+    aiSummary = await writeSummary(subject, confident);
     emit({
       type: "progress",
       source: "summary",
@@ -115,6 +139,6 @@ export async function runCheck(subject: string, ctx: RenterContext, emit: Emit):
 
   emit({
     type: "report",
-    report: synthesize(subject, findings, checked, ctx, sample, { area: areaOutcome.area, aiSummary }),
+    report: synthesize(subject, findings, checked, ctx, sample, { area: areaOutcome?.area, aiSummary }),
   });
 }
