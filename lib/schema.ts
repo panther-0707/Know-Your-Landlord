@@ -51,6 +51,8 @@ export type RenterContext = {
   depositAsked?: number;
   /** Optional. How they travel day to day. */
   commute?: Commute;
+  /** Optional. Full postcode of the place they travel to most days (work, study). */
+  commuteTo?: string;
 };
 
 /** A point of advice generated from the renter's answers (not a claim about the landlord). */
@@ -63,7 +65,14 @@ export type Advice = {
 
 // ---------- The report ----------
 
-export type SourceName = "parallel" | "rogueChecker" | "companiesHouse" | "area" | "summary";
+export type SourceName =
+  | "parallel"
+  | "rogueChecker"
+  | "companiesHouse"
+  | "tribunals"
+  | "gazette"
+  | "area"
+  | "summary";
 
 /** Facts about the property's location (context only, never affects the verdict). */
 export type AreaInfo = {
@@ -78,6 +87,75 @@ export type AreaInfo = {
     month?: string;
     total: number;
     top: { category: string; count: number }[];
+    sourceUrl: string;
+  };
+  /**
+   * The most recent problems residents reported nearby (fly-tipping, litter, potholes).
+   * A list of reports, not a score: it only covers reports made through FixMyStreet.
+   */
+  streetReports?: {
+    /** How many reports the feed returned (it sends the most recent 20 at most). */
+    total: number;
+    radiusKm: number;
+    /** ISO dates of the oldest and newest report in the list. */
+    oldest?: string;
+    newest?: string;
+    top: { category: string; count: number }[];
+    sourceUrl: string;
+  };
+  /** Door-to-door journey to the place the renter travels to most days. */
+  commute?: {
+    to: string;
+    /** "public transport", "cycling" or "walking". */
+    mode: string;
+    /** Fastest option found, in minutes. Missing when the planner found no route to that postcode. */
+    minutes?: number;
+    /** Slowest option found, when there was more than one. */
+    slowestMinutes?: number;
+    /** The main legs of the fastest option, e.g. "26 bus to Liverpool Street Station". */
+    route?: string;
+    /** What the times are for, e.g. "arriving by 09:00 on Monday 30 November". */
+    when: string;
+    sourceUrl: string;
+  };
+  /**
+   * Flood context: long-term postcode assessment plus any live alerts.
+   * Long-term bands count properties in the postcode, not a prediction for this building.
+   */
+  flood?: {
+    longTerm: {
+      band: "very low" | "low" | "medium" | "high";
+      high: number;
+      medium: number;
+      low: number;
+      groundwater?: string;
+      sourceUrl: string;
+    };
+    alerts: {
+      severity: string;
+      level: number;
+      area: string;
+      raised?: string;
+      sourceUrl: string;
+    }[];
+    /** Named flood-warning area that covers this location, if any. */
+    warningArea?: string;
+    sourceUrl: string;
+  };
+  /** Recent planning applications near the address (London only). */
+  planning?: {
+    total: number;
+    radiusMetres: number;
+    apps: {
+      ref: string;
+      borough: string;
+      type?: string;
+      status?: string;
+      decision?: string;
+      description: string;
+      date?: string;
+      sourceUrl: string;
+    }[];
     sourceUrl: string;
   };
   isSample?: boolean;

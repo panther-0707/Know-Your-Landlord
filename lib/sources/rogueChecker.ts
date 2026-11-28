@@ -5,8 +5,9 @@ import { individualResearchAllowed, looksLikeIndividual } from "@/lib/registry";
 import { sampleFindings, sleep, useSampleData } from "./sample";
 
 /**
- * Enforcement records: the London Rogue Landlord and Agent Checker, plus fines, prosecutions,
- * banning orders and tribunal decisions reported elsewhere. Via Parallel Search.
+ * Enforcement records: the London Rogue Landlord and Agent Checker, plus fines and prosecutions
+ * reported elsewhere. Via Parallel Search. Property tribunal decisions about the address are a
+ * separate source (lib/sources/tribunals.ts) that joins on postcode, not the landlord's name.
  * Owner: Data (B).
  */
 export async function checkRogueLandlordList(subject: string, _ctx: RenterContext): Promise<SourceResult> {
@@ -17,17 +18,11 @@ export async function checkRogueLandlordList(subject: string, _ctx: RenterContex
     return { findings: sampleFindings("enforcement") };
   }
 
-  const [checker, tribunals, wider] = await searchSettled([
+  const [checker, wider] = await searchSettled([
     parallelSearch({
       objective: `Entries for "${subject}" on the Mayor of London's Rogue Landlord and Agent Checker (fines, prosecutions, redress scheme expulsions).`,
       queries: [`${subject} rogue landlord checker`, `${subject} civil penalty`],
       includeDomains: ["london.gov.uk"],
-      maxResults: 6,
-    }),
-    parallelSearch({
-      objective: `First-tier Tribunal (Property Chamber) decisions, rent repayment orders or banning orders involving "${subject}".`,
-      queries: [`${subject} tribunal decision`, `${subject} rent repayment order`],
-      includeDomains: ["gov.uk"],
       maxResults: 6,
     }),
     !webResearch ? Promise.resolve([]) : parallelSearch({
@@ -39,7 +34,6 @@ export async function checkRogueLandlordList(subject: string, _ctx: RenterContex
 
   const findings: Finding[] = [
     ...resultsToFindings(checker, subject, "enforcement", { sourceName: "London Rogue Landlord Checker" }),
-    ...resultsToFindings(tribunals, subject, "enforcement"),
     ...resultsToFindings(wider, subject, "enforcement"),
   ];
 

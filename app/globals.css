@@ -187,6 +187,7 @@ input[aria-invalid="true"] { border-color: var(--red); }
 .area-facts > div:last-child { border-bottom: 0; }
 .area-facts dt { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
 .area-facts dd { margin: 2px 0 0; }
+.area-facts .muted { color: var(--muted); }
 .crime-list { margin: 6px 0; padding-left: 18px; font-size: 14px; }
 .area-facts .source { display: block; font-size: 13px; }
 

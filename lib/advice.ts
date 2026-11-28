@@ -1,7 +1,7 @@
 // Turns the renter's answers into validated context, rule-based warnings and next steps.
 // All numbers come from GOV.UK (Tenant Fees Act 2019 guidance, England only; deposit protection).
 import type { Advice, AreaInfo, Commute, RenterContext, Stage, UpfrontPayment, Verdict } from "./schema";
-import { COMMUTE_VALUES, STAGE_VALUES, UPFRONT_VALUES } from "./options";
+import { COMMUTE_VALUES, STAGE_VALUES, UPFRONT_VALUES, normalisePostcode } from "./options";
 
 const FEES_SOURCE = {
   sourceName: "GOV.UK: Tenant Fees Act 2019 guidance",
@@ -18,7 +18,9 @@ const RENTING_SOURCE = {
 
 // ---------- Parsing and validation (used by the API; the form mirrors these rules) ----------
 
-export type ContextErrors = Partial<Record<"q" | "address" | "stage" | "monthlyRent" | "depositAsked", string>>;
+export type ContextErrors = Partial<
+  Record<"q" | "address" | "stage" | "monthlyRent" | "depositAsked" | "commuteTo", string>
+>;
 
 function optionalMoney(raw: string | null): { value?: number; error?: string } {
   if (raw === null || raw.trim() === "") return {};
@@ -55,6 +57,13 @@ export function parseContext(
   const commuteRaw = params.get("commute") as Commute | null;
   const commute = commuteRaw && COMMUTE_VALUES.includes(commuteRaw) ? commuteRaw : undefined;
 
+  const commuteToRaw = (params.get("commuteTo") ?? "").trim();
+  let commuteTo: string | undefined;
+  if (commuteToRaw) {
+    commuteTo = normalisePostcode(commuteToRaw);
+    if (!commuteTo) errors.commuteTo = "Enter a full postcode for where you travel to, e.g. EC2M 7PY.";
+  }
+
   if (Object.keys(errors).length > 0) return { ok: false, errors };
 
   return {
@@ -67,6 +76,7 @@ export function parseContext(
       monthlyRent: rent.value,
       depositAsked: deposit.value,
       commute,
+      commuteTo,
     },
   };
 }
@@ -192,7 +202,43 @@ export function buildNextSteps(ctx: RenterContext, verdict: Verdict, area?: Area
     steps.push("Get the tenancy terms in writing before you pay, and pay only into a verified account.");
   }
 
-  if (ctx.commute) steps.push(COMMUTE_STEP[ctx.commute]);
+  if (area?.commute?.minutes != null) {
+    const range =
+      area.commute.slowestMinutes && area.commute.slowestMinutes !== area.commute.minutes
+        ? `${area.commute.minutes} to ${area.commute.slowestMinutes}`
+        : `${area.commute.minutes}`;
+    steps.push(
+      `Your commute to ${area.commute.to} is about ${range} minutes by ${area.commute.mode} (${area.commute.when}). Check the last services home at night.`,
+    );
+  } else if (ctx.commute) {
+    steps.push(COMMUTE_STEP[ctx.commute]);
+  }
+
+  if (area?.streetReports && area.streetReports.total > 0) {
+    const top = area.streetReports.top[0];
+    steps.push(
+      top
+        ? `Residents nearby recently reported ${top.category.toLowerCase()} and other street problems on FixMyStreet. Walk the street yourself before you decide.`
+        : "Walk the street yourself: residents nearby have recently reported problems on FixMyStreet.",
+    );
+  }
+
+  if (area?.flood?.alerts && area.flood.alerts.length > 0) {
+    steps.push(
+      `There is a live flood ${area.flood.alerts[0].severity.toLowerCase()} covering this area. Check GOV.UK flood warnings before you view or move in.`,
+    );
+  } else if (area?.flood?.longTerm && (area.flood.longTerm.band === "high" || area.flood.longTerm.band === "medium")) {
+    steps.push(
+      `This postcode has ${area.flood.longTerm.band} long-term flood risk on the Environment Agency assessment. Ask about insurance and check the GOV.UK long-term flood map.`,
+    );
+  }
+
+  if (area?.planning && area.planning.total > 0) {
+    steps.push(
+      `${area.planning.total} planning application${area.planning.total === 1 ? "" : "s"} were filed within 400 m in the last two years. Ask about nearby building works before you sign.`,
+    );
+  }
+
   if (area?.council) steps.push(`Look up bin collection days and parking rules on the ${area.council} council website.`);
 
   return steps;

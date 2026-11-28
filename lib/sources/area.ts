@@ -1,10 +1,15 @@
 import type { AreaInfo, RenterContext } from "@/lib/schema";
 import { fetchJson } from "@/lib/http";
+import { commuteFrom } from "./commute";
+import { floodNear } from "./flood";
+import { planningNear } from "./planning";
+import { streetReportsNear } from "./streetReports";
 import { sleep, useSampleData } from "./sample";
 
 /**
- * Facts about where the property is: council, ward and recent street crime.
- * Free, no keys: postcodes.io (lookup) and data.police.uk (crime, roughly 1 mile radius).
+ * Facts about where the property is: council, ward, street crime, FixMyStreet reports,
+ * flood risk, nearby planning applications, and (when given) a door-to-door commute.
+ * Free, no keys: postcodes.io, police.uk, FixMyStreet, Environment Agency, GLA planning, TfL.
  */
 const POSTCODES = process.env.POSTCODES_BASE_URL || "https://api.postcodes.io";
 const POLICE = process.env.POLICE_BASE_URL || "https://data.police.uk";
@@ -75,6 +80,55 @@ const SAMPLE_AREA: AreaInfo = {
     ],
     sourceUrl: "https://www.police.uk/pu/your-area/",
   },
+  streetReports: {
+    total: 20,
+    radiusKm: 0.3,
+    oldest: "2026-11-10",
+    newest: "2026-11-27",
+    top: [
+      { category: "Flytipping", count: 8 },
+      { category: "Potholes", count: 5 },
+      { category: "Abandoned Lime bike or scooter", count: 4 },
+    ],
+    sourceUrl: "https://www.fixmystreet.com/around?lat=51.52650&lon=-0.07860",
+  },
+  commute: {
+    to: "EC2M 7PY",
+    mode: "public transport",
+    minutes: 18,
+    slowestMinutes: 27,
+    route: "26 bus to Liverpool Street Station",
+    when: "arriving by 09:00 on a weekday (demo)",
+    sourceUrl: "https://tfl.gov.uk/plan-a-journey/",
+  },
+  flood: {
+    longTerm: {
+      band: "medium",
+      high: 0,
+      medium: 4,
+      low: 0,
+      sourceUrl: "https://www.gov.uk/check-long-term-flood-risk",
+    },
+    alerts: [],
+    warningArea: "Lower River Lee from Hoddesdon to Canning Town",
+    sourceUrl: "https://www.gov.uk/check-long-term-flood-risk",
+  },
+  planning: {
+    total: 12,
+    radiusMetres: 400,
+    apps: [
+      {
+        ref: "2026/2349",
+        borough: "Hackney",
+        type: "Prior Approval",
+        status: "Application Under Consideration",
+        description: "Prior approval for change of use near Kingsland Road",
+        date: "2026-11-04",
+        sourceUrl: "https://planningdata.london.gov.uk/",
+      },
+    ],
+    sourceUrl: "https://www.london.gov.uk/programmes-strategies/planning/digital-planning/planning-london-datahub",
+  },
   isSample: true,
 };
 
@@ -114,9 +168,21 @@ export async function lookupArea(ctx: RenterContext): Promise<AreaInfo | undefin
     region: result.region ?? undefined,
   };
 
-  area.crime = await crimeNear(area.lat, area.lng).catch((err) => {
-    console.warn("[area] crime lookup failed:", err instanceof Error ? err.message : err);
-    return undefined;
-  });
-  return area;
+  // Each extra is optional: one slow or failing source must not lose the others.
+  const optional = <T>(what: string, lookup: Promise<T>): Promise<T | undefined> =>
+    lookup.catch((err) => {
+      console.warn(`[area] ${what} lookup failed:`, err instanceof Error ? err.message : err);
+      return undefined;
+    });
+  const [crime, streetReports, commute, flood, planning] = await Promise.all([
+    optional("crime", crimeNear(area.lat, area.lng)),
+    optional("street reports", streetReportsNear(area.lat, area.lng)),
+    optional("commute", commuteFrom(area.lat, area.lng, ctx)),
+    optional("flood", floodNear(area.postcode, area.lat, area.lng)),
+    // Planning London Datahub is London-wide; skip quietly outside the capital.
+    area.region === "London"
+      ? optional("planning", planningNear(area.lat, area.lng))
+      : Promise.resolve(undefined),
+  ]);
+  return { ...area, crime, streetReports, commute, flood, planning };
 }

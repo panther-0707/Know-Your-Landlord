@@ -2,9 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { Commute, Stage, UpfrontPayment } from "@/lib/schema";
-import { COMMUTE_OPTIONS, STAGE_OPTIONS, UPFRONT_OPTIONS } from "@/lib/options";
+import { COMMUTE_OPTIONS, STAGE_OPTIONS, UPFRONT_OPTIONS, normalisePostcode } from "@/lib/options";
 
-type FieldKey = "q" | "address" | "stage" | "rent" | "deposit";
+type FieldKey = "q" | "address" | "stage" | "rent" | "deposit" | "commuteTo";
 type Errors = Partial<Record<FieldKey, string>>;
 
 type StepId = "q" | "address" | "stage" | "upfront" | "money" | "commute";
@@ -15,7 +15,7 @@ const STEPS: { id: StepId; title: string; required: boolean }[] = [
   { id: "stage", title: "Where are you in the process?", required: true },
   { id: "upfront", title: "What have you been asked to pay?", required: false },
   { id: "money", title: "What are the rent and deposit?", required: false },
-  { id: "commute", title: "How do you get around day to day?", required: false },
+  { id: "commute", title: "How do you travel day to day?", required: false },
 ];
 
 function moneyError(raw: string): string | undefined {
@@ -49,6 +49,7 @@ export function CheckForm({
   const [rent, setRent] = useState("");
   const [deposit, setDeposit] = useState("");
   const [commute, setCommute] = useState<Commute | "">("");
+  const [commuteTo, setCommuteTo] = useState("");
   const [errors, setErrors] = useState<Errors>({});
   const formRef = useRef<HTMLFormElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -90,18 +91,21 @@ export function CheckForm({
       const d = moneyError(deposit);
       if (d) e.deposit = d;
     }
+    if (id === "commute" && commuteTo.trim() && !normalisePostcode(commuteTo)) {
+      e.commuteTo = "Enter a full postcode for where you travel to, e.g. EC2M 7PY.";
+    }
     return e;
   }
 
   function focusFirstError(e: Errors) {
-    const key = (["q", "address", "stage", "rent", "deposit"] as const).find((k) => e[k]);
+    const key = (["q", "address", "stage", "rent", "deposit", "commuteTo"] as const).find((k) => e[k]);
     if (key) formRef.current?.querySelector<HTMLElement>(`[data-field="${key}"]`)?.focus();
   }
 
   function isEmpty(id: StepId): boolean {
     if (id === "upfront") return upfront.length === 0;
     if (id === "money") return rent.trim() === "" && deposit.trim() === "";
-    if (id === "commute") return commute === "";
+    if (id === "commute") return commute === "" && commuteTo.trim() === "";
     return false;
   }
 
@@ -111,6 +115,8 @@ export function CheckForm({
     if (rent.trim()) params.set("rent", rent.trim());
     if (deposit.trim()) params.set("deposit", deposit.trim());
     if (commute) params.set("commute", commute);
+    const to = normalisePostcode(commuteTo);
+    if (to) params.set("commuteTo", to);
     onSubmit(params);
   }
 
@@ -334,7 +340,7 @@ export function CheckForm({
 
         {current.id === "commute" && (
           <fieldset className="field">
-            <legend className="sr-only">How do you get around day to day?</legend>
+            <legend className="sr-only">How do you travel day to day?</legend>
             <div className="chips" role="radiogroup">
               {COMMUTE_OPTIONS.map((o) => (
                 <label className="chip" key={o.value}>
@@ -350,7 +356,38 @@ export function CheckForm({
                 </label>
               ))}
             </div>
-            <p className="hint">Adds practical checks for how you live, such as transport links or parking.</p>
+            {commute && commute !== "car" && commute !== "remote" && (
+              <div className="field" style={{ marginTop: 12 }}>
+                <label htmlFor="commuteTo" className="sublabel">
+                  Postcode of where you travel to (optional)
+                </label>
+                <input
+                  id="commuteTo"
+                  data-field="commuteTo"
+                  type="text"
+                  value={commuteTo}
+                  onChange={(e) => {
+                    setCommuteTo(e.target.value);
+                    clearError("commuteTo");
+                  }}
+                  placeholder="e.g. EC2M 7PY"
+                  autoComplete="postal-code"
+                  aria-invalid={!!errors.commuteTo}
+                  aria-describedby={errors.commuteTo ? "commuteTo-error" : "commuteTo-hint"}
+                />
+                <p className="hint" id="commuteTo-hint">
+                  Work or study. We check the door-to-door time with Transport for London.
+                </p>
+                <FieldError id="commuteTo-error" message={errors.commuteTo} />
+              </div>
+            )}
+            {(!commute || commute === "car" || commute === "remote") && (
+              <p className="hint">
+                {commute === "car"
+                  ? "Ask about parking. Driving times with traffic are not checked yet."
+                  : "Adds practical checks for how you live, such as transport links or parking."}
+              </p>
+            )}
           </fieldset>
         )}
       </div>

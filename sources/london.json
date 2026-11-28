@@ -33,7 +33,23 @@
       "enabled": true,
       "connector": "rogueChecker",
       "coverage": "London",
-      "notes": "London Rogue Landlord and Agent Checker and gov.uk tribunal decisions via Parallel Search. The wider fines search is web research and is skipped for private individuals."
+      "notes": "London Rogue Landlord and Agent Checker, plus wider fines and prosecutions via Parallel Search. Tribunal decisions about the address are a separate source."
+    },
+    {
+      "id": "tribunal_decisions",
+      "name": "Property tribunal decisions",
+      "category": "property",
+      "url": "https://www.gov.uk/residential-property-tribunal-decisions",
+      "access": "api",
+      "granularity": "address",
+      "join_keys": ["postcode", "address"],
+      "refresh": "on request",
+      "terms_risk": "low",
+      "status": "researched",
+      "enabled": true,
+      "connector": "tribunals",
+      "coverage": "England",
+      "notes": "GOV.UK Search API. Joins on the property postcode and house number, never the landlord's name. Rent repayment orders, prohibition orders, rent and fee disputes from December 2018."
     },
     {
       "id": "companies_house",
@@ -52,20 +68,37 @@
       "notes": "Companies House API when COMPANIES_HOUSE_API_KEY is set, otherwise Parallel Search on the Companies House site."
     },
     {
+      "id": "gazette_insolvency",
+      "name": "Gazette insolvency notices",
+      "category": "company",
+      "url": "https://www.thegazette.co.uk/",
+      "access": "api",
+      "granularity": "entity",
+      "join_keys": ["landlord_name", "company_no"],
+      "refresh": "on request",
+      "terms_risk": "low",
+      "status": "researched",
+      "enabled": true,
+      "connector": "gazette",
+      "coverage": "UK",
+      "individual_research": true,
+      "notes": "Corporate insolvency notices only (category 24). Skipped for private individuals. Check the company number in the notice before treating a hit as a match."
+    },
+    {
       "id": "area",
-      "name": "Area facts and street crime",
+      "name": "Area facts, street reports, flood, planning and commute",
       "category": "area",
       "url": "https://data.police.uk/",
       "access": "api",
       "granularity": "postcode",
       "join_keys": ["postcode"],
-      "refresh": "monthly",
+      "refresh": "on request",
       "terms_risk": "low",
       "status": "researched",
       "enabled": true,
       "connector": "area",
       "coverage": "UK",
-      "notes": "postcodes.io for council and ward, data.police.uk for street crime within about 1 mile."
+      "notes": "postcodes.io, police.uk crime, FixMyStreet, Environment Agency flood (snapshot + live alerts), Planning London Datahub (London), TfL Journey Planner when a workplace postcode is given."
     },
     {
       "id": "epc_register",
@@ -81,7 +114,7 @@
       "enabled": false,
       "connector": null,
       "coverage": "England and Wales",
-      "notes": "Free registration. Property-level facts only (rating, date): the data contains personal data."
+      "notes": "Free registration at get-energy-performance-data.communities.gov.uk. Bearer token. Search by postcode or UPRN, then fetch the certificate. Old opendatacommunities API retired May 2026."
     },
     {
       "id": "hmo_licence_register",
@@ -97,7 +130,7 @@
       "enabled": false,
       "connector": null,
       "coverage": "England",
-      "notes": "One register per council, each with a different format. Needs a terms check per council."
+      "notes": "One register per council, each with a different format. Needs a terms check per council. GLA Property Licence Checker only says whether a scheme applies."
     },
     {
       "id": "company_ownership_ccod",
@@ -129,7 +162,23 @@
       "enabled": false,
       "connector": null,
       "coverage": "UK",
-      "notes": "Not allowed: closed, login-gated groups are never scraped."
+      "notes": "Not allowed: Facebook Groups API removed April 2024; closed groups must never be scraped. Nextdoor Search API is a closed beta (apply at developer.nextdoor.com)."
+    },
+    {
+      "id": "ofcom_coverage",
+      "name": "Ofcom broadband and mobile coverage",
+      "category": "area",
+      "url": "https://api.ofcom.org.uk/",
+      "access": "api",
+      "granularity": "postcode",
+      "join_keys": ["postcode"],
+      "refresh": "quarterly",
+      "terms_risk": "low",
+      "status": "known_unverified",
+      "enabled": false,
+      "connector": null,
+      "coverage": "UK",
+      "notes": "Free key, human approval required. Separate products for broadband and mobile. 50,000 requests per 28 days on Basic."
     }
   ]
 }
